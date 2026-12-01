@@ -1,12 +1,14 @@
 # Expressive Web Files
 
 ![Android API](https://img.shields.io/badge/Android-API%2026%E2%80%9335%2B%20(8.0%E2%80%9316%2B)-3DDC84?logo=android&logoColor=white)
+![iOS](https://img.shields.io/badge/iOS-15.0%E2%80%9318%2B%20(arm64)-007AFF?logo=apple&logoColor=white)
 ![Pure Java](https://img.shields.io/badge/Java-100%25%20Java%20(Sin%20dependencias)-ED8B00?logo=openjdk&logoColor=white)
+![Objective-C + Metal](https://img.shields.io/badge/iOS-Objective--C%20%2B%20Metal%20(Sin%20Xcode)-1D1D1F?logo=apple&logoColor=white)
 ![Build System](https://img.shields.io/badge/Build-Sin%20Gradle%20(aapt2%20%2B%20javac%20%2B%20d8)-4285F4)
 ![mDNS](https://img.shields.io/badge/mDNS-%3Cmarca%3E.files.local-0A7EA4)
 ![Idiomas](https://img.shields.io/badge/Idiomas-ES%20%C2%B7%20EN%20%C2%B7%20DE%20%C2%B7%20FR%20%C2%B7%20JA%20%C2%B7%20ZH-6750A4)
 
-**Expressive Web Files** es una aplicación Android ligera y sin dependencias externas que combina en una sola herramienta:
+**Expressive Web Files** es una aplicación multiplataforma (Android e iOS) ligera y sin dependencias externas que combina en una sola herramienta:
 
 1. **Portal Web LAN de alta velocidad con URL amigable (`<marca>.files.local`)** para enviar y recibir archivos y carpetas completas desde cualquier navegador en la misma red Wi-Fi sin necesidad de memorizar la IP.
 2. **Explorador de archivos avanzado estilo MiXplorer** con pestañas múltiples, bibliotecas por categoría, descarga múltiple directa sin ZIP, compresión `.zip` / `.tar.gz`, editor de texto, visor de imágenes y soporte para almacenamiento externo (**microSD y USB OTG / Tipo-C**).
@@ -190,3 +192,67 @@ El script [`build.sh`](build.sh) ejecuta todo el flujo de compilación:
 | **Volúmenes y almacenamiento** | `GET /api/volumes` · `GET /api/analyze` |
 | **Explorador y edición** | `GET /api/list` · `GET /api/search` · `GET /api/info` · `GET /api/text` · `POST /api/text` · `POST /api/mkdir` · `POST /api/touch` · `POST /api/rename` · `POST /api/copy` · `POST /api/move` · `DELETE /api/file` · `POST /api/delete_batch` |
 | **Transferencias y archivos comprimidos** | `POST\|PUT /api/upload` · `POST /api/upload_init` · `POST\|PUT /api/upload_chunk` · `POST /api/upload_finish` · `GET\|HEAD /api/download` · `GET /api/zip` · `POST /api/zip_create` · `GET /api/archive_list` · `POST /api/extract` |
+| **Diseño e iOS Fotos** *(iOS)* | `GET /api/theme` · `POST /api/photo_favorite` · `POST /api/photo_album_create` · `POST /api/photo_album_add` |
+
+---
+
+## Port nativo para iOS (`ios/`)
+
+Implementado íntegramente en **Objective-C ARC + UIKit + Metal + PhotoKit + POSIX/GCD + zlib** (`arm64`, iOS 15.0+), sin librerías de terceros y compilable directamente en macOS **sin necesidad de Xcode**.
+
+### Características específicas de iOS
+
+- **Acceso completo a Fotos (`EWFPhotoBridge` + `EWFPhotosViewController`)**:
+  - Experiencia nativa estilo app **Fotos de iOS**: pestañas *Fototeca* y *Álbumes*, densidad de cuadrícula 3×3 / 4×4, miniaturas cacheadas de `PHImageManager`, duración en vídeos, indicador de favoritos y selección múltiple con acciones en lote.
+  - **Visor a pantalla completa (`EWFPhotoLightboxViewController`)**: desplazamiento horizontal entre fotos, zoom por pellizco (1×–5×) y doble toque, reproducción nativa de vídeos con `AVPlayerViewController`, toggle de favorito ❤️ (`PhotoKit`), inspector de metadatos **EXIF / GPS** vía `ImageIO`, duplicado, creación y añadido a álbumes, exportación original a `Documentos` y borrado.
+- **Carpeta `Documentos` visible en la app Archivos de iOS**:
+  - Configurada con `UIFileSharingEnabled` y `LSSupportsOpeningDocumentsInPlace` para aparecer directamente en **Archivos → En mi iPhone → Expressive Web Files**, accesible tanto localmente (multi-pestañas MiXplorer, editor UTF-8, `AVPlayer`, inspección y extracción ZIP, importación con `UIDocumentPicker`) como por Wi-Fi (`http://iphone.files.local:8080`).
+- **Diseño Camaleónico exclusivo de iOS (`EWFThemeEngine` + `EWFRaytracedGlassView` + `EWFCustomNavChrome`)**:
+  - **Liquid Glass (Apple HIG + Metal Raytracing)**: sigue la especificación oficial de Apple Human Interface Guidelines con barra inferior flotante en cápsula, *lensing* deslizante animado, *Scroll Edge Effect*, concentricidad geométrica y un **shader Metal de trazado de rayos** que captura y refracta en tiempo real el contenido subyacente mediante Snell con dispersión cromática RGB, Fresnel-Schlick e iluminación reactiva por giroscopio/acelerómetro (`CoreMotion`), manteniendo sólidas las tarjetas de contenido.
+  - **iOS 6 Esqueumórfico (Aqua)**: textura *pinstripe*, barra superior glossy Aqua de 4 tonos, Tab Bar metálica oscura y botones en relieve.
+  - **Temas por versión de iOS**: `iOS 7–8 (Flat & Blur)`, `iOS 9–10 (San Francisco)`, `iOS 11–12 (Large Titles)`, `iOS 13–15 (Inset Cards)`, `iOS 16–18 (Dynamic)` y `Automático (iOS)`.
+  - **Material You y Material 3 Expressive**: port visual fiel a Android con las **8 paletas Monet** (*Iris*, *Ocean*, *Emerald*, *Amber*, *Coral*, *Teal*, *Indigo*, *Sakura*) visibles **únicamente** cuando hay un tema Material You seleccionado, barra inferior flotante o píldora M3 docked, cabecera editorial, tipografía geométrica y badges tonales.
+- **Live Activities, Notificaciones interactivas y Widgets (iOS 15–18+)**:
+  - **Píldora flotante Live Activity (`EWFLiveActivityPillView`)** expandible compatible desde iOS 15.
+  - **Notificación en vivo (`UNUserNotificationCenter`)** con acciones rápidas (*Copiar URL*, *Fotos*, *Detener servidor*) y tarea en segundo plano durante transferencias.
+  - **Home Screen Quick Actions (`UIApplicationShortcutItem`)**, tarjetas **Widget** integradas en el panel de Servidor y plantilla Swift lista para targets `WidgetKit` / `ActivityKit` en [`ios/extensions/EWFWidgets.swift`](ios/extensions/EWFWidgets.swift).
+
+### Estructura del port iOS
+
+```text
+ios/
+├── build.sh                     # Descarga iPhoneOS15.6.sdk, genera iconos, compila con clang, firma con ldid y empaqueta .ipa
+├── Info.plist                   # File Sharing, PhotoKit, Bonjour _http._tcp y localización
+├── entitlements.plist           # Entitlements base para firma ad-hoc / sideloading
+├── extensions/
+│   └── EWFWidgets.swift         # Plantilla WidgetKit + ActivityKit (Dynamic Island) para iOS 16.1–18+
+└── src/
+    ├── main.m                   # Punto de entrada UIKit
+    ├── EWFAppDelegate.{h,m}     # Ciclo de vida, Chrome camaleónico, Quick Actions y Live Pill
+    ├── EWFViewControllers.{h,m} # Servidor (QR/Widgets/Gráfica), Archivos multi-tab, Almacenamiento y Ajustes
+    ├── EWFPhotosViewController.{h,m} # Cuadrícula Fotos, Álbumes y Visor Lightbox EXIF/AVPlayer
+    ├── EWFThemeEngine.{h,m}     # 10 skins (Liquid Glass, iOS 6–18, Material You/Expressive) + 8 paletas Monet
+    ├── EWFRaytracedGlassView.{h,m}   # Shader Metal raytracing Snell/Fresnel + CoreMotion + refracción en vivo
+    ├── EWFCustomNavChrome.{h,m} # Tab bar flotante/docked, cabecera editorial Material y Scroll Edge Effect
+    ├── EWFLiveStatusManager.{h,m}    # Píldora Live Activity, notificaciones interactivas y snapshot Widget
+    ├── EWFPhotoBridge.{h,m}     # Puente completo PhotoKit (@photos), ImageIO EXIF y exportación original
+    ├── EWFHttpServer.{h,m}      # Servidor HTTP/1.1 POSIX/GCD con streaming Range, chunked upload y API REST
+    ├── EWFLocalDns.{h,m}        # Bonjour NSNetService + respondedor mDNS iphone.files.local
+    ├── EWFFileOps.{h,m}         # Gestión segura de Documents, hashes MD5/SHA-256 y análisis Sunburst
+    ├── EWFZipper.{h,m}          # Streaming ZIP, listado e implosión/extracción segura con zlib
+    ├── EWFStats.{h,m}           # Métricas en vivo, tokens de sesión y cesta de borrado
+    ├── EWFSpeedGraphView.{h,m}  # Gráfica CoreGraphics TX/RX en vivo
+    ├── EWFSunburstView.{h,m}    # Gráfico Sunburst interactivo con navegación drill-down
+    ├── EWFI18n.{h,m}            # Detección automática en ES/EN/DE/FR/JA/ZH
+    └── EWFWebUi.{h,m}           # Portal web LAN sincronizado con /api/theme y cuadrícula de Fotos
+```
+
+### Compilar e instalar en iOS (sin Xcode)
+
+```bash
+cd ios
+chmod +x build.sh
+./build.sh
+```
+
+El script genera [`ios/build/ExpressiveWebFiles.ipa`](ios/build/ExpressiveWebFiles.ipa) (y copia versionada en `apks/ios/v<VERSION>/`). Puedes instalarlo en tu iPhone mediante **Sideloadly** / **AltStore** (con tu cuenta Apple gratuita o de desarrollador), **TrollStore** (en iOS 15–16.6.1 compatibles) o directamente con certificado de desarrollador.
