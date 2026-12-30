@@ -137,8 +137,6 @@ clang \
     -framework CoreImage \
     -framework UniformTypeIdentifiers \
     -framework QuartzCore \
-    -framework Metal \
-    -framework CoreMotion \
     -framework AVFoundation \
     -framework AVKit \
     -framework ImageIO \

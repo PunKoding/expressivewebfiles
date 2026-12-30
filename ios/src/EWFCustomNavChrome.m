@@ -5,7 +5,7 @@
 #import "EWFStats.h"
 #import <QuartzCore/QuartzCore.h>
 
-#pragma mark - Custom Floating / Docked Tab Bar (Liquid Glass + Material You + Material 3 Expressive)
+#pragma mark - Material Tab Item View
 
 @interface EWFCustomTabBarItemView : UIControl
 @property (nonatomic, assign) NSUInteger index;
@@ -24,16 +24,16 @@
 
         _fullPillBg = [UIView new];
         _fullPillBg.userInteractionEnabled = NO;
-        _fullPillBg.layer.cornerRadius = 26.0;
+        _fullPillBg.layer.cornerCurve = kCACornerCurveCircular;
         _fullPillBg.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_fullPillBg];
 
         _iconPill = [UIView new];
         _iconPill.userInteractionEnabled = NO;
-        _iconPill.layer.cornerRadius = 14.0;
+        _iconPill.layer.cornerCurve = kCACornerCurveCircular;
         _iconPill.translatesAutoresizingMaskIntoConstraints = NO;
 
-        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold];
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:16.5 weight:UIImageSymbolWeightSemibold];
         _iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:sym withConfiguration:cfg]];
         _iconView.contentMode = UIViewContentModeScaleAspectFit;
         _iconView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -43,7 +43,8 @@
         _titleLabel.text = title;
         _titleLabel.textAlignment = NSTextAlignmentCenter;
         _titleLabel.adjustsFontSizeToFitWidth = YES;
-        _titleLabel.minimumScaleFactor = 0.72;
+        _titleLabel.minimumScaleFactor = 0.65;
+        _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
         UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[_iconPill, _titleLabel]];
@@ -66,25 +67,49 @@
             [_iconView.centerYAnchor constraintEqualToAnchor:_iconPill.centerYAnchor],
 
             [st.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [st.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2],
-            [st.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-2]
+            [st.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:4],
+            [st.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4]
         ]];
     }
     return self;
 }
 
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _fullPillBg.layer.cornerCurve = kCACornerCurveCircular;
+    _fullPillBg.layer.cornerRadius = MIN(_fullPillBg.bounds.size.width, _fullPillBg.bounds.size.height) * 0.5;
+    _iconPill.layer.cornerCurve = kCACornerCurveCircular;
+    _iconPill.layer.cornerRadius = MIN(_iconPill.bounds.size.width, _iconPill.bounds.size.height) * 0.5;
+}
+
 @end
 
-@interface EWFCustomTabBarView ()
+#pragma mark - EWFCustomTabBarView (Telegram LiquidLens + Material You + Material 3 Expressive)
+
+@interface EWFCustomTabBarView () <UIGestureRecognizerDelegate>
 @property (nonatomic, strong) UIView *containerView;
-@property (nonatomic, strong) EWFRaytracedGlassView *glassBg;
-@property (nonatomic, strong) UIView *liquidLensView;
-@property (nonatomic, strong) UIStackView *itemsStack;
-@property (nonatomic, strong) NSMutableArray<EWFCustomTabBarItemView *> *itemViews;
+
+// Material You / Material Expressive stack
+@property (nonatomic, strong) UIStackView *materialStack;
+@property (nonatomic, strong) NSMutableArray<EWFCustomTabBarItemView *> *materialItems;
+
+// Telegram Liquid Glass + LiquidLens stack
+@property (nonatomic, strong) EWFGlassBackgroundView *glassPanelBg;
+@property (nonatomic, strong) UIImageView *restingTintBlob;
+@property (nonatomic, strong) EWFGlassBackgroundView *liftedLensView;
+@property (nonatomic, strong) UIStackView *glassItemsStack;
+@property (nonatomic, strong) NSMutableArray<EWFCustomTabBarItemView *> *glassItems;
+@property (nonatomic, assign) BOOL isLifted;
+@property (nonatomic, assign) CGFloat lensCenterX;
+
 @property (nonatomic, strong) NSLayoutConstraint *topPadConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *bottomPadConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *leadingPadConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *trailingPadConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *materialStackTop;
+@property (nonatomic, strong) NSLayoutConstraint *materialStackBottom;
+@property (nonatomic, strong) NSLayoutConstraint *materialStackLeading;
+@property (nonatomic, strong) NSLayoutConstraint *materialStackTrailing;
 @end
 
 @implementation EWFCustomTabBarView
@@ -99,86 +124,247 @@
         _containerView.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_containerView];
 
-        _glassBg = [EWFRaytracedGlassView new];
-        _glassBg.glassCornerRadius = 31.0;
-        _glassBg.translatesAutoresizingMaskIntoConstraints = NO;
-        [_containerView addSubview:_glassBg];
-
-        _liquidLensView = [UIView new];
-        _liquidLensView.userInteractionEnabled = NO;
-        _liquidLensView.layer.cornerRadius = 26.0;
-        _liquidLensView.hidden = YES;
-        [_containerView addSubview:_liquidLensView];
-
-        _itemsStack = [UIStackView new];
-        _itemsStack.distribution = UIStackViewDistributionFillEqually;
-        _itemsStack.spacing = 4;
-        _itemsStack.translatesAutoresizingMaskIntoConstraints = NO;
-        [_containerView addSubview:_itemsStack];
-
-        NSArray *titles = @[[EWFI18n tr:@"tab_server"], [EWFI18n tr:@"tab_files"], [EWFI18n tr:@"tab_storage"], [EWFI18n tr:@"tab_settings"]];
-        NSArray *syms = @[@"wifi", @"folder.fill", @"chart.pie.fill", @"gearshape.fill"];
-        _itemViews = [NSMutableArray array];
-        for (NSUInteger i = 0; i < 4; i++) {
-            EWFCustomTabBarItemView *iv = [[EWFCustomTabBarItemView alloc] initWithTitle:titles[i] symbol:syms[i] index:i];
-            [iv addTarget:self action:@selector(itemTapped:) forControlEvents:UIControlEventTouchUpInside];
-            [[EWFThemeEngine shared] attachSpringPhysicsToControl:iv];
-            [_itemViews addObject:iv];
-            [_itemsStack addArrangedSubview:iv];
-        }
-
         _topPadConstraint = [_containerView.topAnchor constraintEqualToAnchor:self.topAnchor];
         _bottomPadConstraint = [_containerView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor];
         _leadingPadConstraint = [_containerView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor];
         _trailingPadConstraint = [_containerView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor];
+        [NSLayoutConstraint activateConstraints:@[_topPadConstraint, _bottomPadConstraint, _leadingPadConstraint, _trailingPadConstraint]];
 
-        [NSLayoutConstraint activateConstraints:@[
-            _topPadConstraint, _bottomPadConstraint, _leadingPadConstraint, _trailingPadConstraint,
-            [_glassBg.topAnchor constraintEqualToAnchor:_containerView.topAnchor],
-            [_glassBg.leadingAnchor constraintEqualToAnchor:_containerView.leadingAnchor],
-            [_glassBg.trailingAnchor constraintEqualToAnchor:_containerView.trailingAnchor],
-            [_glassBg.bottomAnchor constraintEqualToAnchor:_containerView.bottomAnchor],
-            [_itemsStack.topAnchor constraintEqualToAnchor:_containerView.topAnchor constant:6],
-            [_itemsStack.leadingAnchor constraintEqualToAnchor:_containerView.leadingAnchor constant:6],
-            [_itemsStack.trailingAnchor constraintEqualToAnchor:_containerView.trailingAnchor constant:-6],
-            [_itemsStack.bottomAnchor constraintEqualToAnchor:_containerView.bottomAnchor constant:-6]
-        ]];
-
+        [self buildMaterialChrome];
+        [self buildTelegramLiquidLens];
         [self applyCurrentThemeAnimated:NO];
     }
     return self;
 }
 
-- (void)setGlassBackdropSource:(UIView *)glassBackdropSource {
-    _glassBackdropSource = glassBackdropSource;
-    _glassBg.backdropSourceView = glassBackdropSource;
+- (void)buildMaterialChrome {
+    _materialStack = [UIStackView new];
+    _materialStack.distribution = UIStackViewDistributionFillEqually;
+    _materialStack.spacing = 2;
+    _materialStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [_containerView addSubview:_materialStack];
+    _materialStackTop = [_materialStack.topAnchor constraintEqualToAnchor:_containerView.topAnchor constant:5];
+    _materialStackLeading = [_materialStack.leadingAnchor constraintEqualToAnchor:_containerView.leadingAnchor constant:5];
+    _materialStackTrailing = [_materialStack.trailingAnchor constraintEqualToAnchor:_containerView.trailingAnchor constant:-5];
+    _materialStackBottom = [_materialStack.bottomAnchor constraintEqualToAnchor:_containerView.bottomAnchor constant:-5];
+    [NSLayoutConstraint activateConstraints:@[_materialStackTop, _materialStackLeading, _materialStackTrailing, _materialStackBottom]];
+
+    NSArray *titles = @[[EWFI18n tr:@"tab_server"], [EWFI18n tr:@"tab_files"], [EWFI18n tr:@"tab_storage"], [EWFI18n tr:@"tab_settings"]];
+    NSArray *syms = @[@"wifi", @"folder.fill", @"chart.pie.fill", @"gearshape.fill"];
+    _materialItems = [NSMutableArray array];
+    for (NSUInteger i = 0; i < 4; i++) {
+        EWFCustomTabBarItemView *iv = [[EWFCustomTabBarItemView alloc] initWithTitle:titles[i] symbol:syms[i] index:i];
+        [iv addTarget:self action:@selector(materialItemTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [[EWFThemeEngine shared] attachSpringPhysicsToControl:iv];
+        [_materialItems addObject:iv];
+        [_materialStack addArrangedSubview:iv];
+    }
 }
 
-- (void)invalidateGlassBackdrop {
-    [_glassBg invalidateBackdropNow];
+- (void)buildTelegramLiquidLens {
+    // 1. Fondo principal EWFGlassBackgroundView (CABackdropLayer + matriz Telegram + borde Fresnel)
+    _glassPanelBg = [EWFGlassBackgroundView new];
+    _glassPanelBg.glassStyle = EWFGlassStylePanel;
+    _glassPanelBg.interactive = YES;
+    _glassPanelBg.pressedScale = 1.025;
+    _glassPanelBg.translatesAutoresizingMaskIntoConstraints = NO;
+    [_containerView addSubview:_glassPanelBg];
+    [NSLayoutConstraint activateConstraints:@[
+        [_glassPanelBg.topAnchor constraintEqualToAnchor:_containerView.topAnchor],
+        [_glassPanelBg.leadingAnchor constraintEqualToAnchor:_containerView.leadingAnchor],
+        [_glassPanelBg.trailingAnchor constraintEqualToAnchor:_containerView.trailingAnchor],
+        [_glassPanelBg.bottomAnchor constraintEqualToAnchor:_containerView.bottomAnchor]
+    ]];
+
+    // Z-order exacto de abajo arriba dentro de _glassPanelBg.contentView:
+    // 1) _restingTintBlob
+    _restingTintBlob = [UIImageView new];
+    _restingTintBlob.userInteractionEnabled = NO;
+    [_glassPanelBg.contentView addSubview:_restingTintBlob];
+
+    // 2) _liftedLensView (debajo de _glassItemsStack para que iconos/texto sean siempre nitidos)
+    _liftedLensView = [EWFGlassBackgroundView new];
+    _liftedLensView.glassStyle = EWFGlassStyleClear;
+    _liftedLensView.alpha = 0.0;
+    _liftedLensView.userInteractionEnabled = NO;
+    [_glassPanelBg.contentView addSubview:_liftedLensView];
+
+    // 3) _glassItemsStack con AutoLayout directo sobre _glassPanelBg.contentView
+    _glassItemsStack = [UIStackView new];
+    _glassItemsStack.distribution = UIStackViewDistributionFillEqually;
+    _glassItemsStack.spacing = 0;
+    _glassItemsStack.userInteractionEnabled = NO;
+    _glassItemsStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [_glassPanelBg.contentView addSubview:_glassItemsStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [_glassItemsStack.topAnchor constraintEqualToAnchor:_glassPanelBg.contentView.topAnchor constant:4],
+        [_glassItemsStack.bottomAnchor constraintEqualToAnchor:_glassPanelBg.contentView.bottomAnchor constant:-4],
+        [_glassItemsStack.leadingAnchor constraintEqualToAnchor:_glassPanelBg.contentView.leadingAnchor constant:4],
+        [_glassItemsStack.trailingAnchor constraintEqualToAnchor:_glassPanelBg.contentView.trailingAnchor constant:-4]
+    ]];
+
+    NSArray *titles = @[[EWFI18n tr:@"tab_server"], [EWFI18n tr:@"tab_files"], [EWFI18n tr:@"tab_storage"], [EWFI18n tr:@"tab_settings"]];
+    NSArray *syms = @[@"wifi", @"folder.fill", @"chart.pie.fill", @"gearshape.fill"];
+    _glassItems = [NSMutableArray array];
+    for (NSUInteger i = 0; i < 4; i++) {
+        EWFCustomTabBarItemView *gv = [[EWFCustomTabBarItemView alloc] initWithTitle:titles[i] symbol:syms[i] index:i];
+        gv.userInteractionEnabled = NO;
+        gv.fullPillBg.backgroundColor = [UIColor clearColor];
+        gv.iconPill.backgroundColor = [UIColor clearColor];
+        [_glassItemsStack addArrangedSubview:gv];
+        [_glassItems addObject:gv];
+    }
+
+    __weak typeof(self) ws = self;
+    _glassPanelBg.onLayout = ^(CGSize sz) {
+        if (!ws || ![[EWFThemeEngine shared] isLiquidGlass]) return;
+        if (sz.width < 40 || sz.height < 20) return;
+        ws.glassPanelBg.cornerRadius = sz.height * 0.5;
+        if (ws.lensCenterX <= 1.0 && !ws.isLifted) {
+            ws.lensCenterX = [ws centerXForTabIndex:ws.selectedIndex];
+        }
+        [ws updateLensGeometryAnimated:NO];
+    };
+
+    UILongPressGestureRecognizer *touch = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLensGesture:)];
+    touch.minimumPressDuration = 0.0;
+    touch.delegate = self;
+    [_glassPanelBg addGestureRecognizer:touch];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    return YES;
+}
+
+- (CGRect)lensFrameForCenterX:(CGFloat)cx lifted:(BOOL)lifted {
+    CGSize sz = _glassPanelBg.bounds.size;
+    if (sz.width < 40 || sz.height < 20) return CGRectZero;
+    CGFloat itemW = (sz.width - 8.0) / 4.0;
+    CGFloat baseW = itemW;
+    CGFloat baseH = sz.height - 8.0;
+    CGFloat inset = lifted ? -2.0 : 0.0;
+    CGFloat w = baseW - inset * 2.0;
+    CGFloat h = baseH - inset * 2.0;
+    CGFloat minX = 4.0 + w * 0.5;
+    CGFloat maxX = sz.width - 4.0 - w * 0.5;
+    CGFloat clampedX = MIN(MAX(cx, minX), MAX(minX, maxX));
+    return CGRectMake(clampedX - w * 0.5, (sz.height - h) * 0.5, w, h);
+}
+
+- (CGFloat)centerXForTabIndex:(NSUInteger)idx {
+    CGSize sz = _glassPanelBg.bounds.size;
+    CGFloat itemW = (sz.width - 8.0) / 4.0;
+    return 4.0 + itemW * (idx + 0.5);
+}
+
+- (void)handleLensGesture:(UILongPressGestureRecognizer *)gr {
+    if (![[EWFThemeEngine shared] isLiquidGlass]) return;
+    CGPoint pt = [gr locationInView:_glassPanelBg];
+    CGSize sz = _glassPanelBg.bounds.size;
+    if (sz.width < 40) return;
+
+    if (gr.state == UIGestureRecognizerStateBegan) {
+        _isLifted = YES;
+        _lensCenterX = pt.x;
+        [self updateLensGeometryAnimated:YES];
+    } else if (gr.state == UIGestureRecognizerStateChanged) {
+        _lensCenterX = pt.x;
+        [self updateLensGeometryAnimated:NO];
+    } else {
+        NSInteger targetIdx = (NSInteger)floor(((pt.x - 4.0) / MAX(1.0, sz.width - 8.0)) * 4.0);
+        targetIdx = MAX(0, MIN(3, targetIdx));
+        _selectedIndex = (NSUInteger)targetIdx;
+        _lensCenterX = [self centerXForTabIndex:_selectedIndex];
+        [self updateLensGeometryAnimated:YES];
+        if (self.onSelectTab) self.onSelectTab(_selectedIndex);
+
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(220 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+            self->_isLifted = NO;
+            [self updateLensGeometryAnimated:YES];
+        });
+    }
+}
+
+- (void)materialItemTapped:(EWFCustomTabBarItemView *)sender {
+    self.selectedIndex = sender.index;
+    if (self.onSelectTab) self.onSelectTab(sender.index);
 }
 
 - (void)setSelectedIndex:(NSUInteger)selectedIndex {
     if (_selectedIndex == selectedIndex) return;
     _selectedIndex = selectedIndex;
+    _lensCenterX = [self centerXForTabIndex:selectedIndex];
     [self applyCurrentThemeAnimated:YES];
-}
-
-- (void)itemTapped:(EWFCustomTabBarItemView *)sender {
-    [_glassBg pulseInteractionHighlight];
-    self.selectedIndex = sender.index;
-    if (self.onSelectTab) self.onSelectTab(sender.index);
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    if (!_liquidLensView.hidden && _selectedIndex < _itemViews.count) {
-        UIView *target = _itemViews[_selectedIndex];
-        CGRect f = [_containerView convertRect:CGRectInset(target.frame, 0, -1) fromView:_itemsStack];
-        if (f.size.width > 10) {
-            _liquidLensView.frame = f;
-            _liquidLensView.layer.cornerRadius = f.size.height / 2.0;
+    [_containerView layoutIfNeeded];
+    EWFThemeEngine *t = [EWFThemeEngine shared];
+    if ([t isMaterialExpressive]) {
+        CGFloat h = _containerView.bounds.size.height;
+        if (h > 2.0) {
+            _containerView.layer.cornerCurve = kCACornerCurveCircular;
+            _containerView.layer.cornerRadius = h * 0.5;
         }
+    } else if (![t isLiquidGlass]) {
+        _containerView.layer.cornerRadius = 0;
+    }
+
+    if (![t isLiquidGlass]) return;
+    CGSize sz = _glassPanelBg.bounds.size;
+    if (sz.width < 40 || sz.height < 20) return;
+
+    _glassPanelBg.cornerRadius = sz.height * 0.5;
+    [_glassPanelBg updateAppearance];
+    if (_lensCenterX <= 1.0 && !_isLifted) {
+        _lensCenterX = [self centerXForTabIndex:_selectedIndex];
+    }
+    [self updateLensGeometryAnimated:NO];
+}
+
+- (void)updateLensGeometryAnimated:(BOOL)animated {
+    CGSize sz = _glassPanelBg.bounds.size;
+    if (sz.width < 40 || sz.height < 20) return;
+    CGFloat cx = (_lensCenterX > 1.0) ? _lensCenterX : [self centerXForTabIndex:_selectedIndex];
+    CGRect lf = [self lensFrameForCenterX:cx lifted:_isLifted];
+    EWFThemeEngine *t = [EWFThemeEngine shared];
+    BOOL isDark = [t isDarkEffectiveForTraitCollection:self.traitCollection];
+
+    if (!_restingTintBlob.image || fabs(_restingTintBlob.image.size.height - (lf.size.height + 2.0)) > 1.5) {
+        _restingTintBlob.image = [[EWFGlassBackgroundView stretchableFilledCircleImageWithDiameter:lf.size.height color:[UIColor whiteColor]]
+                                  imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
+
+    _restingTintBlob.tintColor = [UIColor colorWithWhite:(isDark ? 1.0 : 0.0) alpha:(isDark ? 0.16 : 0.08)];
+
+    NSUInteger activeIdx = _isLifted
+        ? (NSUInteger)MAX(0, MIN(3, (NSInteger)floor(((cx - 4.0) / MAX(1.0, sz.width - 8.0)) * 4.0)))
+        : _selectedIndex;
+
+    void (^apply)(void) = ^{
+        self->_restingTintBlob.frame = lf;
+        self->_restingTintBlob.alpha = self->_isLifted ? 0.0 : 1.0;
+
+        self->_liftedLensView.frame = lf;
+        [self->_liftedLensView updateWithCornerRadius:(lf.size.height * 0.5) isDark:isDark style:EWFGlassStyleClear interactive:NO];
+        self->_liftedLensView.alpha = self->_isLifted ? 1.0 : 0.0;
+        self->_liftedLensView.transform = self->_isLifted ? CGAffineTransformMakeScale(1.05, 1.07) : CGAffineTransformIdentity;
+
+        for (NSUInteger i = 0; i < self->_glassItems.count; i++) {
+            EWFCustomTabBarItemView *gv = self->_glassItems[i];
+            BOOL act = (i == activeIdx);
+            gv.iconView.tintColor = act ? [t primaryColor] : [t onSurfaceColor];
+            gv.titleLabel.textColor = act ? [t primaryColor] : [t onSurfaceColor];
+            gv.titleLabel.font = act ? [t sectionFontOfSize:10.5] : [t captionFontOfSize:10.5];
+            gv.transform = (act && self->_isLifted) ? CGAffineTransformMakeScale(1.06, 1.06) : CGAffineTransformIdentity;
+        }
+    };
+
+    if (animated) {
+        [UIView animateWithDuration:0.30 delay:0 usingSpringWithDamping:0.78 initialSpringVelocity:0.4 options:(UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState) animations:apply completion:nil];
+    } else {
+        apply();
     }
 }
 
@@ -192,37 +378,36 @@
     BOOL isExpressive = [t isMaterialExpressive];
     BOOL isDark = [t isDarkEffectiveForTraitCollection:self.traitCollection];
 
-    _glassBg.hidden = !isGlass;
-    _liquidLensView.hidden = !isGlass;
+    _glassPanelBg.hidden = !isGlass;
+    _materialStack.hidden = isGlass;
 
     if (isGlass) {
-        // Apple HIG Liquid Glass Floating Pill Bar
         _topPadConstraint.constant = 4;
-        _bottomPadConstraint.constant = -6;
+        _bottomPadConstraint.constant = -4;
         _leadingPadConstraint.constant = 16;
         _trailingPadConstraint.constant = -16;
         _containerView.backgroundColor = [UIColor clearColor];
-        _containerView.layer.cornerRadius = 31.0;
         _containerView.layer.borderWidth = 0;
-        _containerView.layer.shadowColor = [UIColor blackColor].CGColor;
-        _containerView.layer.shadowOpacity = isDark ? 0.35 : 0.14;
-        _containerView.layer.shadowOffset = CGSizeMake(0, 8);
-        _containerView.layer.shadowRadius = 18;
-        _glassBg.glassCornerRadius = 31.0;
+        _containerView.layer.shadowOpacity = 0;
 
-        _liquidLensView.backgroundColor = isDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.16]
-            : [UIColor colorWithWhite:1.0 alpha:0.65];
-        _liquidLensView.layer.borderWidth = 0.8;
-        _liquidLensView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:isDark ? 0.25 : 0.85].CGColor;
-    } else if (isExpressive) {
-        // Android Material 3 Expressive Floating Capsule
+        [_glassPanelBg updateAppearance];
+        [self updateLensGeometryAnimated:animated];
+        [self setNeedsLayout];
+        return;
+    }
+
+    if (isExpressive) {
         _topPadConstraint.constant = 4;
-        _bottomPadConstraint.constant = -6;
-        _leadingPadConstraint.constant = 14;
-        _trailingPadConstraint.constant = -14;
+        _bottomPadConstraint.constant = -4;
+        _leadingPadConstraint.constant = 12;
+        _trailingPadConstraint.constant = -12;
+        _materialStackTop.constant = 5;
+        _materialStackBottom.constant = -5;
+        _materialStackLeading.constant = 5;
+        _materialStackTrailing.constant = -5;
+        _materialStack.spacing = 2;
         _containerView.backgroundColor = [t surfaceContainerHighestColor];
-        _containerView.layer.cornerRadius = 34.0;
+        _containerView.layer.cornerCurve = kCACornerCurveCircular;
         _containerView.layer.borderWidth = 1.0;
         _containerView.layer.borderColor = [[t outlineVariantColor] colorWithAlphaComponent:0.45].CGColor;
         _containerView.layer.shadowColor = [UIColor blackColor].CGColor;
@@ -230,11 +415,15 @@
         _containerView.layer.shadowOffset = CGSizeMake(0, 8);
         _containerView.layer.shadowRadius = 16;
     } else {
-        // Android Material You Docked Bar + M3_ICON_PILL
         _topPadConstraint.constant = 0;
         _bottomPadConstraint.constant = 0;
         _leadingPadConstraint.constant = 0;
         _trailingPadConstraint.constant = 0;
+        _materialStackTop.constant = 6;
+        _materialStackBottom.constant = -6;
+        _materialStackLeading.constant = 6;
+        _materialStackTrailing.constant = -6;
+        _materialStack.spacing = 4;
         _containerView.backgroundColor = [t surfaceContainerColor];
         _containerView.layer.cornerRadius = 0;
         _containerView.layer.borderWidth = 0.5;
@@ -243,38 +432,27 @@
     }
 
     void (^applyItems)(void) = ^{
-        for (NSUInteger i = 0; i < self->_itemViews.count; i++) {
-            EWFCustomTabBarItemView *iv = self->_itemViews[i];
+        for (NSUInteger i = 0; i < self->_materialItems.count; i++) {
+            EWFCustomTabBarItemView *iv = self->_materialItems[i];
             BOOL active = (i == self->_selectedIndex);
             iv.fullPillBg.backgroundColor = [UIColor clearColor];
             iv.iconPill.backgroundColor = [UIColor clearColor];
-
-            if (isGlass) {
-                UIColor *fg = active ? [t primaryColor] : [t onSurfaceVariantColor];
-                iv.iconView.tintColor = fg;
-                iv.titleLabel.textColor = fg;
-                iv.titleLabel.font = active ? [t sectionFontOfSize:10.5] : [t captionFontOfSize:10.5];
-                if (active && self->_itemsStack.bounds.size.width > 10) {
-                    CGRect f = [self->_containerView convertRect:CGRectInset(iv.frame, 0, -1) fromView:self->_itemsStack];
-                    self->_liquidLensView.frame = f;
-                    self->_liquidLensView.layer.cornerRadius = f.size.height / 2.0;
-                }
-            } else if (isExpressive) {
+            if (isExpressive) {
                 iv.fullPillBg.backgroundColor = active ? [t primaryContainerColor] : [UIColor clearColor];
-                iv.fullPillBg.layer.cornerRadius = 26.0;
+                [iv setNeedsLayout];
                 UIColor *fg = active ? [t onPrimaryContainerColor] : [t onSurfaceVariantColor];
                 iv.iconView.tintColor = fg;
                 iv.titleLabel.textColor = fg;
-                iv.titleLabel.font = active ? [t sectionFontOfSize:11] : [t bodyFontOfSize:11];
+                iv.titleLabel.font = active ? [t sectionFontOfSize:10.5] : [t bodyFontOfSize:10.5];
             } else {
                 iv.iconPill.backgroundColor = active ? [t secondaryContainerColor] : [UIColor clearColor];
+                [iv setNeedsLayout];
                 iv.iconView.tintColor = active ? [t onSecondaryContainerColor] : [t onSurfaceVariantColor];
                 iv.titleLabel.textColor = active ? [t onSurfaceColor] : [t onSurfaceVariantColor];
                 iv.titleLabel.font = active ? [t sectionFontOfSize:11] : [t bodyFontOfSize:11];
             }
         }
     };
-
     if (animated) {
         [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.74 initialSpringVelocity:0.6 options:0 animations:applyItems completion:nil];
     } else {
@@ -285,7 +463,7 @@
 
 @end
 
-#pragma mark - Material You Editorial Header View (Identico a Android OsSkinRenderer)
+#pragma mark - Material You Editorial Header View
 
 @interface EWFMaterialHeaderView ()
 @property (nonatomic, strong) UIView *badgeBox;
@@ -373,9 +551,15 @@
     return self;
 }
 
-- (void)statusTapped {
-    if (self.onToggleServer) self.onToggleServer();
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (_statusPill.bounds.size.height > 2.0) {
+        _statusPill.layer.cornerCurve = kCACornerCurveCircular;
+        _statusPill.layer.cornerRadius = _statusPill.bounds.size.height * 0.5;
+    }
 }
+
+- (void)statusTapped { if (self.onToggleServer) self.onToggleServer(); }
 
 - (void)refreshThemeAndStatus {
     EWFThemeEngine *t = [EWFThemeEngine shared];
@@ -418,10 +602,7 @@
     return self;
 }
 
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    _grad.frame = self.bounds;
-}
+- (void)layoutSubviews { [super layoutSubviews]; _grad.frame = self.bounds; }
 
 - (void)applyCurrentTheme {
     EWFThemeEngine *t = [EWFThemeEngine shared];

@@ -3,7 +3,7 @@
 ![Android API](https://img.shields.io/badge/Android-API%2026%E2%80%9335%2B%20(8.0%E2%80%9316%2B)-3DDC84?logo=android&logoColor=white)
 ![iOS](https://img.shields.io/badge/iOS-15.0%E2%80%9318%2B%20(arm64)-007AFF?logo=apple&logoColor=white)
 ![Pure Java](https://img.shields.io/badge/Java-100%25%20Java%20(Sin%20dependencias)-ED8B00?logo=openjdk&logoColor=white)
-![Objective-C + Metal](https://img.shields.io/badge/iOS-Objective--C%20%2B%20Metal%20(Sin%20Xcode)-1D1D1F?logo=apple&logoColor=white)
+![Objective-C + CoreAnimation](https://img.shields.io/badge/iOS-Objective--C%20%2B%20CABackdropLayer-1D1D1F?logo=apple&logoColor=white)
 ![Build System](https://img.shields.io/badge/Build-Sin%20Gradle%20(aapt2%20%2B%20javac%20%2B%20d8)-4285F4)
 ![mDNS](https://img.shields.io/badge/mDNS-%3Cmarca%3E.files.local-0A7EA4)
 ![Idiomas](https://img.shields.io/badge/Idiomas-ES%20%C2%B7%20EN%20%C2%B7%20DE%20%C2%B7%20FR%20%C2%B7%20JA%20%C2%B7%20ZH-6750A4)
@@ -198,7 +198,7 @@ El script [`build.sh`](build.sh) ejecuta todo el flujo de compilación:
 
 ## Port nativo para iOS (`ios/`)
 
-Implementado íntegramente en **Objective-C ARC + UIKit + Metal + PhotoKit + POSIX/GCD + zlib** (`arm64`, iOS 15.0+), sin librerías de terceros y compilable directamente en macOS **sin necesidad de Xcode**.
+Implementado íntegramente en **Objective-C ARC + UIKit + CoreAnimation (`CABackdropLayer` / `CAFilter`) + PhotoKit + POSIX/GCD + zlib** (`arm64`, iOS 15.0+), sin librerías de terceros y compilable directamente en macOS **sin necesidad de Xcode**.
 
 ### Características específicas de iOS
 
@@ -207,8 +207,8 @@ Implementado íntegramente en **Objective-C ARC + UIKit + Metal + PhotoKit + POS
   - **Visor a pantalla completa (`EWFPhotoLightboxViewController`)**: desplazamiento horizontal entre fotos, zoom por pellizco (1×–5×) y doble toque, reproducción nativa de vídeos con `AVPlayerViewController`, toggle de favorito ❤️ (`PhotoKit`), inspector de metadatos **EXIF / GPS** vía `ImageIO`, duplicado, creación y añadido a álbumes, exportación original a `Documentos` y borrado.
 - **Carpeta `Documentos` visible en la app Archivos de iOS**:
   - Configurada con `UIFileSharingEnabled` y `LSSupportsOpeningDocumentsInPlace` para aparecer directamente en **Archivos → En mi iPhone → Expressive Web Files**, accesible tanto localmente (multi-pestañas MiXplorer, editor UTF-8, `AVPlayer`, inspección y extracción ZIP, importación con `UIDocumentPicker`) como por Wi-Fi (`http://iphone.files.local:8080`).
-- **Diseño Camaleónico exclusivo de iOS (`EWFThemeEngine` + `EWFRaytracedGlassView` + `EWFCustomNavChrome`)**:
-  - **Liquid Glass (Apple HIG + Metal Raytracing)**: sigue la especificación oficial de Apple Human Interface Guidelines con barra inferior flotante en cápsula, *lensing* deslizante animado, *Scroll Edge Effect*, concentricidad geométrica y un **shader Metal de trazado de rayos** que captura y refracta en tiempo real el contenido subyacente mediante Snell con dispersión cromática RGB, Fresnel-Schlick e iluminación reactiva por giroscopio/acelerómetro (`CoreMotion`), manteniendo sólidas las tarjetas de contenido.
+- **Diseño Camaleónico exclusivo de iOS (`EWFThemeEngine` + `EWFGlassBackgroundView` + `EWFCustomNavChrome`)**:
+  - **Liquid Glass (Apple HIG + arquitectura Telegram-iOS)**: motor propio a 60 FPS en GPU CoreAnimation (`CABackdropLayer` + `CAFilter` `colorMatrix` y `gaussianBlur`) con sombra difusa recortada, relleno adaptativo claro/oscuro, **borde especular diagonal asimétrico**, física elástica `CASpringAnimation` con brillo radial de 300 pt (`TouchEffect`), y barra inferior flotante **Liquid Lens** con lente elevable transparente, arrastre continuo entre pestañas y doble capa con máscara *punch-out* `luminanceToAlpha`, manteniendo sólidas las tarjetas de contenido + *Scroll Edge Effect* y concentricidad geométrica.
   - **iOS 6 Esqueumórfico (Aqua)**: textura *pinstripe*, barra superior glossy Aqua de 4 tonos, Tab Bar metálica oscura y botones en relieve.
   - **Temas por versión de iOS**: `iOS 7–8 (Flat & Blur)`, `iOS 9–10 (San Francisco)`, `iOS 11–12 (Large Titles)`, `iOS 13–15 (Inset Cards)`, `iOS 16–18 (Dynamic)` y `Automático (iOS)`.
   - **Material You y Material 3 Expressive**: port visual fiel a Android con las **8 paletas Monet** (*Iris*, *Ocean*, *Emerald*, *Amber*, *Coral*, *Teal*, *Indigo*, *Sakura*) visibles **únicamente** cuando hay un tema Material You seleccionado, barra inferior flotante o píldora M3 docked, cabecera editorial, tipografía geométrica y badges tonales.
@@ -232,8 +232,8 @@ ios/
     ├── EWFViewControllers.{h,m} # Servidor (QR/Widgets/Gráfica), Archivos multi-tab, Almacenamiento y Ajustes
     ├── EWFPhotosViewController.{h,m} # Cuadrícula Fotos, Álbumes y Visor Lightbox EXIF/AVPlayer
     ├── EWFThemeEngine.{h,m}     # 10 skins (Liquid Glass, iOS 6–18, Material You/Expressive) + 8 paletas Monet
-    ├── EWFRaytracedGlassView.{h,m}   # Shader Metal raytracing Snell/Fresnel + CoreMotion + refracción en vivo
-    ├── EWFCustomNavChrome.{h,m} # Tab bar flotante/docked, cabecera editorial Material y Scroll Edge Effect
+    ├── EWFRaytracedGlassView.{h,m}   # EWFGlassBackgroundView (CABackdropLayer + CAFilter + TouchEffect elástico)
+    ├── EWFCustomNavChrome.{h,m} # LiquidLens interactivo, Material You/Expressive nav y Scroll Edge Effect
     ├── EWFLiveStatusManager.{h,m}    # Píldora Live Activity, notificaciones interactivas y snapshot Widget
     ├── EWFPhotoBridge.{h,m}     # Puente completo PhotoKit (@photos), ImageIO EXIF y exportación original
     ├── EWFHttpServer.{h,m}      # Servidor HTTP/1.1 POSIX/GCD con streaming Range, chunked upload y API REST

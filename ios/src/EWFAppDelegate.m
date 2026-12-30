@@ -12,8 +12,8 @@
 @property (nonatomic, strong) EWFFilesViewController *filesVC;
 @property (nonatomic, strong) EWFCustomTabBarView *customTabBar;
 @property (nonatomic, strong) UIView *dockedSafeAreaFill;
-@property (nonatomic, strong) EWFGlassScrollEdgeView *topScrollEdge;
 @property (nonatomic, strong) EWFLiveActivityPillView *livePill;
+@property (nonatomic, strong) NSLayoutConstraint *livePillBottomConstraint;
 @end
 
 @implementation EWFAppDelegate
@@ -47,39 +47,26 @@
     self.window.rootViewController = self.tabController;
     [self.window makeKeyAndVisible];
 
-    // 1. Apple HIG Scroll Edge Effect (borde superior suave bajo Liquid Glass)
-    self.topScrollEdge = [EWFGlassScrollEdgeView new];
-    self.topScrollEdge.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.window addSubview:self.topScrollEdge];
-
-    // 2. Relleno para home indicator en Material You docked
+    // 1. Relleno para home indicator en Material You docked
     self.dockedSafeAreaFill = [UIView new];
     self.dockedSafeAreaFill.translatesAutoresizingMaskIntoConstraints = NO;
     [self.window addSubview:self.dockedSafeAreaFill];
 
-    // 3. Barra de navegacion inferior personalizada (Liquid Glass HIG / Material 3 Expressive Floating / Material You Docked)
+    // 2. Barra de navegacion inferior personalizada (Telegram LiquidLens / Material 3 Expressive Floating / Material You Docked)
     self.customTabBar = [EWFCustomTabBarView new];
-    self.customTabBar.glassBackdropSource = self.tabController.view;
     __weak typeof(self) ws = self;
     self.customTabBar.onSelectTab = ^(NSUInteger idx) {
         ws.tabController.selectedIndex = idx;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(40 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
-            [ws.customTabBar invalidateGlassBackdrop];
-        });
     };
     [self.window addSubview:self.customTabBar];
 
-    // 4. Pildora Live Activity flotante sobre la barra inferior (sin solapar barras superiores)
+    // 3. Pildora Live Activity flotante sobre la barra inferior (sin solapar contenido ni barra)
     self.livePill = [EWFLiveActivityPillView new];
-    self.livePill.glassBackdropSource = self.tabController.view;
     [self.window addSubview:self.livePill];
 
-    [NSLayoutConstraint activateConstraints:@[
-        [self.topScrollEdge.topAnchor constraintEqualToAnchor:self.window.topAnchor],
-        [self.topScrollEdge.leadingAnchor constraintEqualToAnchor:self.window.leadingAnchor],
-        [self.topScrollEdge.trailingAnchor constraintEqualToAnchor:self.window.trailingAnchor],
-        [self.topScrollEdge.heightAnchor constraintEqualToConstant:88],
+    self.livePillBottomConstraint = [self.livePill.bottomAnchor constraintEqualToAnchor:self.window.safeAreaLayoutGuide.bottomAnchor constant:-70];
 
+    [NSLayoutConstraint activateConstraints:@[
         [self.dockedSafeAreaFill.topAnchor constraintEqualToAnchor:self.window.safeAreaLayoutGuide.bottomAnchor],
         [self.dockedSafeAreaFill.leadingAnchor constraintEqualToAnchor:self.window.leadingAnchor],
         [self.dockedSafeAreaFill.trailingAnchor constraintEqualToAnchor:self.window.trailingAnchor],
@@ -88,10 +75,10 @@
         [self.customTabBar.leadingAnchor constraintEqualToAnchor:self.window.leadingAnchor],
         [self.customTabBar.trailingAnchor constraintEqualToAnchor:self.window.trailingAnchor],
         [self.customTabBar.bottomAnchor constraintEqualToAnchor:self.window.safeAreaLayoutGuide.bottomAnchor],
-        [self.customTabBar.heightAnchor constraintEqualToConstant:68],
+        [self.customTabBar.heightAnchor constraintEqualToConstant:64],
 
         [self.livePill.centerXAnchor constraintEqualToAnchor:self.window.centerXAnchor],
-        [self.livePill.bottomAnchor constraintEqualToAnchor:self.window.safeAreaLayoutGuide.bottomAnchor constant:-74]
+        self.livePillBottomConstraint
     ]];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applyThemeToChrome) name:EWFThemeDidChangeNotification object:nil];
@@ -112,7 +99,8 @@
 
     BOOL customBar = [t usesCustomBottomBar];
     BOOL floating = [t usesFloatingBottomBar];
-    CGFloat bottomInset = customBar ? (floating ? 80.0 : 68.0) : 0.0;
+    CGFloat bottomInset = customBar ? 106.0 : 40.0;
+    self.livePillBottomConstraint.constant = customBar ? -70.0 : -56.0;
 
     self.dockedSafeAreaFill.hidden = !(customBar && !floating);
     self.dockedSafeAreaFill.backgroundColor = [t surfaceContainerColor];
@@ -125,7 +113,6 @@
         }
     }
 
-    [self.topScrollEdge applyCurrentTheme];
     [self.customTabBar applyCurrentThemeAnimated:NO];
     self.customTabBar.selectedIndex = self.tabController.selectedIndex;
     [self.livePill refreshFromStats];
@@ -133,7 +120,6 @@
 
 - (void)tabBarController:(UITabBarController *)tabBarController didSelectViewController:(UIViewController *)viewController {
     self.customTabBar.selectedIndex = tabBarController.selectedIndex;
-    [self.customTabBar invalidateGlassBackdrop];
 }
 
 - (void)handleQuickNav:(NSNotification *)note {

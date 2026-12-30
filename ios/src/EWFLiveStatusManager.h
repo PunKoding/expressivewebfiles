@@ -5,7 +5,6 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSNotificationName const EWFQuickNavigateNotification;
 
 @interface EWFLiveActivityPillView : UIView
-@property (nonatomic, weak, nullable) UIView *glassBackdropSource;
 - (void)refreshFromStats;
 @end
 

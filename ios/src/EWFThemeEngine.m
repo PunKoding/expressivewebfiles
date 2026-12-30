@@ -4,6 +4,27 @@
 
 NSNotificationName const EWFThemeDidChangeNotification = @"EWFThemeDidChangeNotification";
 
+@implementation EWFPillButton
+
+- (void)setPillHorizontalPadding:(CGFloat)horizontalPadding {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    self.contentEdgeInsets = UIEdgeInsetsMake(0, horizontalPadding, 0, horizontalPadding);
+#pragma clang diagnostic pop
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat minDim = MIN(self.bounds.size.width, self.bounds.size.height);
+    if (minDim > 0.5) {
+        CGFloat maxR = minDim * 0.5;
+        self.layer.cornerCurve = self.capsuleCorners ? kCACornerCurveCircular : kCACornerCurveContinuous;
+        self.layer.cornerRadius = self.capsuleCorners ? maxR : MIN(self.desiredCornerRadius, maxR);
+    }
+}
+
+@end
+
 static NSString *const kPrefSkin = @"ewf_theme_skin_v1";
 static NSString *const kPrefMonet = @"ewf_theme_monet_v1";
 static NSString *const kPrefAppearance = @"ewf_theme_appearance_v1";
@@ -174,7 +195,7 @@ static EWFTokenTuple EWFMonetTuple(EWFMonetAccent accent, BOOL dark, BOOL expres
 + (NSString *)displayNameForSkin:(EWFSkinId)skin {
     switch (skin) {
         case EWFSkinAuto: return [EWFI18n tr:@"skin_auto"];
-        case EWFSkinLiquidGlass: return @"Liquid Glass (Apple HIG + Metal)";
+        case EWFSkinLiquidGlass: return @"Liquid Glass (Apple HIG)";
         case EWFSkinIOS6: return [EWFI18n tr:@"skin_ios6"];
         case EWFSkinIOS7: return @"iOS 7–8 (Flat & Blur)";
         case EWFSkinIOS9: return @"iOS 9–10 (San Francisco)";
@@ -561,7 +582,7 @@ static EWFTokenTuple EWFMonetTuple(EWFMonetAccent accent, BOOL dark, BOOL expres
         [app configureWithOpaqueBackground];
         app.backgroundColor = [self surfaceColor];
         app.shadowColor = [UIColor clearColor];
-        app.titleTextAttributes = @{NSForegroundColorAttributeName: [self onSurfaceColor], NSFontAttributeName: [self editorialTitleFontOfSize:20]};
+        app.titleTextAttributes = @{NSForegroundColorAttributeName: [self onSurfaceColor], NSFontAttributeName: [self editorialTitleFontOfSize:18]};
         navBar.tintColor = [self primaryColor];
         navBar.prefersLargeTitles = NO;
     } else {
@@ -618,6 +639,7 @@ static EWFTokenTuple EWFMonetTuple(EWFMonetAccent accent, BOOL dark, BOOL expres
     EWFSkinId s = [self resolvedSkin];
     // Apple HIG: En Liquid Glass las tarjetas de contenido NUNCA llevan material glass, son superficies agrupadas limpias
     card.backgroundColor = [self cardColor];
+    card.layer.cornerCurve = kCACornerCurveContinuous;
     card.layer.cornerRadius = [self cardCornerRadius];
     card.layer.borderWidth = [self borderWidth];
     card.layer.borderColor = [self outlineVariantColor].CGColor;
@@ -643,7 +665,17 @@ static EWFTokenTuple EWFMonetTuple(EWFMonetAccent accent, BOOL dark, BOOL expres
 
 - (void)styleButton:(UIButton *)btn variant:(EWFButtonVariant)variant {
     EWFSkinId s = [self resolvedSkin];
-    btn.layer.cornerRadius = [self buttonCornerRadius];
+    CGFloat targetR = [self buttonCornerRadius];
+    if ([btn isKindOfClass:[EWFPillButton class]]) {
+        EWFPillButton *pb = (EWFPillButton *)btn;
+        pb.capsuleCorners = (targetR >= 20.0);
+        pb.desiredCornerRadius = targetR;
+        [pb setNeedsLayout];
+    } else {
+        CGFloat minDim = MIN(btn.bounds.size.width, btn.bounds.size.height);
+        btn.layer.cornerCurve = kCACornerCurveCircular;
+        btn.layer.cornerRadius = (minDim > 1.0) ? MIN(targetR, minDim * 0.5) : MIN(targetR, 16.0);
+    }
     btn.titleLabel.font = [self sectionFontOfSize:14];
     [self attachSpringPhysicsToControl:btn];
 
@@ -663,11 +695,12 @@ static EWFTokenTuple EWFMonetTuple(EWFMonetAccent accent, BOOL dark, BOOL expres
 
     btn.layer.shadowOpacity = 0;
     if (s == EWFSkinLiquidGlass && (variant == EWFButtonVariantGlass || variant == EWFButtonVariantTonal)) {
-        btn.backgroundColor = [self isDarkEffectiveForTraitCollection:btn.traitCollection]
-            ? [UIColor colorWithWhite:1.0 alpha:0.14]
-            : [UIColor colorWithWhite:1.0 alpha:0.72];
-        btn.layer.borderWidth = 0.8;
-        btn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.55].CGColor;
+        BOOL dark = [self isDarkEffectiveForTraitCollection:btn.traitCollection];
+        btn.backgroundColor = dark
+            ? [UIColor colorWithWhite:1.0 alpha:0.15]
+            : [UIColor colorWithWhite:1.0 alpha:0.78];
+        btn.layer.borderWidth = 0.85;
+        btn.layer.borderColor = (dark ? [UIColor colorWithWhite:1.0 alpha:0.34] : [UIColor colorWithWhite:1.0 alpha:0.85]).CGColor;
         [btn setTitleColor:[self onSurfaceColor] forState:UIControlStateNormal];
         btn.tintColor = [self primaryColor];
         return;

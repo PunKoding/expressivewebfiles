@@ -24,17 +24,16 @@
 @property (nonatomic, strong) EWFMaterialHeaderView *materialHeader;
 @property (nonatomic, strong) UIView *heroCard;
 @property (nonatomic, strong) UIView *speedCard;
-@property (nonatomic, strong) EWFRaytracedGlassView *glassActionBarBg;
-@property (nonatomic, strong) UIButton *wStorageBtn;
-@property (nonatomic, strong) UIButton *wPhotosBtn;
-@property (nonatomic, strong) UIButton *wDocsBtn;
+@property (nonatomic, strong) EWFPillButton *wStorageBtn;
+@property (nonatomic, strong) EWFPillButton *wPhotosBtn;
+@property (nonatomic, strong) EWFPillButton *wDocsBtn;
 
 @property (nonatomic, strong) UILabel *statusBadge;
 @property (nonatomic, strong) UILabel *mdnsLabel;
 @property (nonatomic, strong) UILabel *ipLabel;
 @property (nonatomic, strong) UIImageView *qrView;
-@property (nonatomic, strong) UIButton *urlCopyButton;
-@property (nonatomic, strong) UIButton *toggleBtn;
+@property (nonatomic, strong) EWFPillButton *urlCopyButton;
+@property (nonatomic, strong) EWFPillButton *toggleBtn;
 @property (nonatomic, strong) UILabel *txLabel;
 @property (nonatomic, strong) UILabel *rxLabel;
 @property (nonatomic, strong) EWFSpeedGraphView *graphView;
@@ -56,7 +55,7 @@
 
     UIStackView *stack = [UIStackView new];
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 14;
+    stack.spacing = 12;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [_scrollView addSubview:stack];
 
@@ -64,11 +63,11 @@
         [_scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [_scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [_scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [_scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
-        [stack.topAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.topAnchor constant:12],
+        [_scrollView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [stack.topAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.topAnchor constant:8],
         [stack.leadingAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.leadingAnchor constant:16],
         [stack.trailingAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.trailingAnchor constant:-16],
-        [stack.bottomAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.bottomAnchor constant:-42]
+        [stack.bottomAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.bottomAnchor constant:-16]
     ]];
 
     // Cabecera editorial Material You / M3 Expressive (visible solo en temas Material You)
@@ -82,14 +81,14 @@
     UIStackView *heroStack = [UIStackView new];
     heroStack.axis = UILayoutConstraintAxisVertical;
     heroStack.alignment = UIStackViewAlignmentCenter;
-    heroStack.spacing = 11;
+    heroStack.spacing = 9;
     heroStack.translatesAutoresizingMaskIntoConstraints = NO;
     [self.heroCard addSubview:heroStack];
     [NSLayoutConstraint activateConstraints:@[
-        [heroStack.topAnchor constraintEqualToAnchor:self.heroCard.topAnchor constant:18],
+        [heroStack.topAnchor constraintEqualToAnchor:self.heroCard.topAnchor constant:14],
         [heroStack.leadingAnchor constraintEqualToAnchor:self.heroCard.leadingAnchor constant:18],
         [heroStack.trailingAnchor constraintEqualToAnchor:self.heroCard.trailingAnchor constant:-18],
-        [heroStack.bottomAnchor constraintEqualToAnchor:self.heroCard.bottomAnchor constant:-18]
+        [heroStack.bottomAnchor constraintEqualToAnchor:self.heroCard.bottomAnchor constant:-14]
     ]];
 
     self.statusBadge = [UILabel new];
@@ -98,8 +97,8 @@
     self.qrView.clipsToBounds = YES;
     self.qrView.backgroundColor = [UIColor whiteColor];
     [NSLayoutConstraint activateConstraints:@[
-        [self.qrView.widthAnchor constraintEqualToConstant:160],
-        [self.qrView.heightAnchor constraintEqualToConstant:160]
+        [self.qrView.widthAnchor constraintEqualToConstant:144],
+        [self.qrView.heightAnchor constraintEqualToConstant:144]
     ]];
 
     self.mdnsLabel = [UILabel new];
@@ -110,14 +109,14 @@
     self.ipLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
     self.ipLabel.textAlignment = NSTextAlignmentCenter;
 
-    self.urlCopyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.urlCopyButton = [EWFPillButton buttonWithType:UIButtonTypeSystem];
     [self.urlCopyButton setTitle:[EWFI18n tr:@"copy_url"] forState:UIControlStateNormal];
-    [self.urlCopyButton.heightAnchor constraintEqualToConstant:40].active = YES;
+    [self.urlCopyButton.heightAnchor constraintEqualToConstant:38].active = YES;
     [self.urlCopyButton.widthAnchor constraintEqualToConstant:180].active = YES;
     [self.urlCopyButton addTarget:self action:@selector(copyPrimaryUrl) forControlEvents:UIControlEventTouchUpInside];
 
-    self.toggleBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self.toggleBtn.heightAnchor constraintEqualToConstant:48].active = YES;
+    self.toggleBtn = [EWFPillButton buttonWithType:UIButtonTypeSystem];
+    [self.toggleBtn.heightAnchor constraintEqualToConstant:44].active = YES;
     [self.toggleBtn.widthAnchor constraintEqualToConstant:230].active = YES;
     [self.toggleBtn addTarget:self action:@selector(toggleServer) forControlEvents:UIControlEventTouchUpInside];
 
@@ -129,18 +128,10 @@
     [heroStack addArrangedSubview:self.toggleBtn];
     [stack addArrangedSubview:self.heroCard];
 
-    // Controles/Widgets rapidos: en Liquid Glass llevan capa de cristal raytraced flotante encima del scroll
-    UIView *widgetsWrap = [UIView new];
-    self.glassActionBarBg = [EWFRaytracedGlassView new];
-    self.glassActionBarBg.backdropSourceView = self.heroCard;
-    self.glassActionBarBg.glassCornerRadius = 26.0;
-    self.glassActionBarBg.translatesAutoresizingMaskIntoConstraints = NO;
-    [widgetsWrap addSubview:self.glassActionBarBg];
-
+    // Controles/Widgets rapidos directamente en la fila de acciones
     UIStackView *wStack = [UIStackView new];
     wStack.distribution = UIStackViewDistributionFillEqually;
-    wStack.spacing = 10;
-    wStack.translatesAutoresizingMaskIntoConstraints = NO;
+    wStack.spacing = 8;
     self.wStorageBtn = [self makeWidgetButton:@"externaldrive.fill" title:@"--"];
     [self.wStorageBtn addTarget:self action:@selector(openStorageWidget) forControlEvents:UIControlEventTouchUpInside];
     self.wPhotosBtn = [self makeWidgetButton:@"photo.on.rectangle.angled" title:[EWFI18n tr:@"vol_photos"]];
@@ -150,18 +141,7 @@
     [wStack addArrangedSubview:self.wStorageBtn];
     [wStack addArrangedSubview:self.wPhotosBtn];
     [wStack addArrangedSubview:self.wDocsBtn];
-    [widgetsWrap addSubview:wStack];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.glassActionBarBg.topAnchor constraintEqualToAnchor:widgetsWrap.topAnchor],
-        [self.glassActionBarBg.leadingAnchor constraintEqualToAnchor:widgetsWrap.leadingAnchor],
-        [self.glassActionBarBg.trailingAnchor constraintEqualToAnchor:widgetsWrap.trailingAnchor],
-        [self.glassActionBarBg.bottomAnchor constraintEqualToAnchor:widgetsWrap.bottomAnchor],
-        [wStack.topAnchor constraintEqualToAnchor:widgetsWrap.topAnchor constant:6],
-        [wStack.leadingAnchor constraintEqualToAnchor:widgetsWrap.leadingAnchor constant:6],
-        [wStack.trailingAnchor constraintEqualToAnchor:widgetsWrap.trailingAnchor constant:-6],
-        [wStack.bottomAnchor constraintEqualToAnchor:widgetsWrap.bottomAnchor constant:-6]
-    ]];
-    [stack addArrangedSubview:widgetsWrap];
+    [stack addArrangedSubview:wStack];
 
     // Speed Card
     self.speedCard = [UIView new];
@@ -216,13 +196,16 @@
     [self.navigationController setNavigationBarHidden:[EWFThemeEngine shared].isMaterialYouSkin animated:animated];
 }
 
-- (UIButton *)makeWidgetButton:(NSString *)sym title:(NSString *)title {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+- (EWFPillButton *)makeWidgetButton:(NSString *)sym title:(NSString *)title {
+    EWFPillButton *b = [EWFPillButton buttonWithType:UIButtonTypeSystem];
     [b setImage:[UIImage systemImageNamed:sym] forState:UIControlStateNormal];
     [b setTitle:[NSString stringWithFormat:@" %@", title] forState:UIControlStateNormal];
-    b.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    [b setPillHorizontalPadding:5.0];
+    b.titleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
     b.titleLabel.adjustsFontSizeToFitWidth = YES;
-    [b.heightAnchor constraintEqualToConstant:48].active = YES;
+    b.titleLabel.minimumScaleFactor = 0.65;
+    b.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [b.heightAnchor constraintEqualToConstant:42].active = YES;
     return b;
 }
 
@@ -241,9 +224,6 @@
     // En Material You se ve la cabecera editorial Android y se oculta navbar
     self.materialHeader.hidden = ![t isMaterialYouSkin];
     [self.materialHeader refreshThemeAndStatus];
-
-    // Barra flotante Liquid Glass encima del contenido
-    self.glassActionBarBg.hidden = ![t isLiquidGlass];
 
     self.statusBadge.font = [t sectionFontOfSize:14];
     self.mdnsLabel.textColor = [t primaryColor];
@@ -303,7 +283,10 @@
         self.toggleBtn.backgroundColor = [UIColor systemRedColor];
         [self.toggleBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         self.toggleBtn.titleLabel.font = [t sectionFontOfSize:14.5];
-        self.toggleBtn.layer.cornerRadius = [t buttonCornerRadius];
+        CGFloat r = [t buttonCornerRadius];
+        self.toggleBtn.capsuleCorners = (r >= 20.0);
+        self.toggleBtn.desiredCornerRadius = r;
+        [self.toggleBtn setNeedsLayout];
     } else {
         [t styleButton:self.toggleBtn variant:EWFButtonVariantFilled];
     }
@@ -485,7 +468,7 @@
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
     self.tableView.backgroundColor = [UIColor clearColor];
-    self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 40, 0);
+    self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 16, 0);
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     UIRefreshControl *rc = [UIRefreshControl new];
     [rc addTarget:self action:@selector(reloadFiles) forControlEvents:UIControlEventValueChanged];
@@ -535,12 +518,12 @@
         [self.docsContainer.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor],
         [self.docsContainer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.docsContainer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.docsContainer.bottomAnchor constraintEqualToAnchor:g.bottomAnchor],
+        [self.docsContainer.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
 
         [self.photosContainer.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor],
         [self.photosContainer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.photosContainer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.photosContainer.bottomAnchor constraintEqualToAnchor:g.bottomAnchor],
+        [self.photosContainer.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
 
         [self.tabsScroll.topAnchor constraintEqualToAnchor:self.docsContainer.topAnchor constant:2],
         [self.tabsScroll.leadingAnchor constraintEqualToAnchor:self.docsContainer.leadingAnchor constant:12],
@@ -567,7 +550,7 @@
 
         [self.actionBar.leadingAnchor constraintEqualToAnchor:self.docsContainer.leadingAnchor],
         [self.actionBar.trailingAnchor constraintEqualToAnchor:self.docsContainer.trailingAnchor],
-        [self.actionBar.bottomAnchor constraintEqualToAnchor:self.docsContainer.bottomAnchor],
+        [self.actionBar.bottomAnchor constraintEqualToAnchor:g.bottomAnchor],
         [self.actionBar.heightAnchor constraintEqualToConstant:48],
         [abs.topAnchor constraintEqualToAnchor:self.actionBar.topAnchor],
         [abs.leadingAnchor constraintEqualToAnchor:self.actionBar.leadingAnchor],
@@ -615,18 +598,22 @@
     for (NSUInteger i = 0; i < self.docTabs.count; i++) {
         EWFFilesTab *tb = self.docTabs[i];
         BOOL active = ((NSInteger)i == self.activeDocTabIndex);
-        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        EWFPillButton *b = [EWFPillButton buttonWithType:UIButtonTypeSystem];
         NSString *name = tb.path.length ? tb.path.lastPathComponent : [EWFI18n tr:@"vol_documents"];
         if (self.docTabs.count > 1 && active) name = [NSString stringWithFormat:@"%@ ✕", name];
-        [b setTitle:[NSString stringWithFormat:@"  %@  ", name] forState:UIControlStateNormal];
+        [b setTitle:name forState:UIControlStateNormal];
+        [b setPillHorizontalPadding:12.0];
+        [b.heightAnchor constraintEqualToConstant:32].active = YES;
         [t styleButton:b variant:(active ? EWFButtonVariantFilled : EWFButtonVariantTonal)];
         b.titleLabel.font = [t sectionFontOfSize:12];
         b.tag = (NSInteger)i;
         [b addTarget:self action:@selector(tabTapped:) forControlEvents:UIControlEventTouchUpInside];
         [self.tabsStack addArrangedSubview:b];
     }
-    UIButton *plus = [UIButton buttonWithType:UIButtonTypeSystem];
-    [plus setTitle:@" + Tab " forState:UIControlStateNormal];
+    EWFPillButton *plus = [EWFPillButton buttonWithType:UIButtonTypeSystem];
+    [plus setTitle:@"+ Tab" forState:UIControlStateNormal];
+    [plus setPillHorizontalPadding:12.0];
+    [plus.heightAnchor constraintEqualToConstant:32].active = YES;
     [t styleButton:plus variant:EWFButtonVariantTonal];
     plus.titleLabel.font = [t sectionFontOfSize:12];
     [plus addTarget:self action:@selector(addDocTab) forControlEvents:UIControlEventTouchUpInside];
@@ -1072,12 +1059,24 @@
 
 @interface EWFStorageViewController () <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UISegmentedControl *seg;
+@property (nonatomic, strong) UIView *dialHeaderView;
 @property (nonatomic, strong) EWFSunburstView *sunburst;
 @property (nonatomic, strong) UILabel *summaryLabel;
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UIButton *basketBtn;
 @property (nonatomic, strong) UIButton *backSunBtn;
+
+@property (nonatomic, strong) UIView *miniBar;
+@property (nonatomic, strong) UIImageView *miniIconView;
+@property (nonatomic, strong) UILabel *miniSummaryLabel;
+@property (nonatomic, strong) UIButton *miniBackBtn;
+@property (nonatomic, strong) EWFPillButton *miniBasketBtn;
+
+@property (nonatomic, assign) uint64_t currentTotalBytes;
 @property (nonatomic, copy) NSArray<NSDictionary *> *topFiles;
+@property (nonatomic, copy) NSArray<NSDictionary *> *rootAlbums;
+@property (nonatomic, strong, nullable) NSDictionary *drilledNode;
+@property (nonatomic, copy) NSArray<NSDictionary *> *displayedRows;
 @end
 
 @implementation EWFStorageViewController
@@ -1090,6 +1089,22 @@
     self.seg.selectedSegmentIndex = 0;
     [self.seg addTarget:self action:@selector(runAnalyze) forControlEvents:UIControlEventValueChanged];
     self.seg.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.alwaysBounceVertical = YES;
+    self.tableView.backgroundColor = [UIColor clearColor];
+    self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 16, 0);
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
+    [self.tableView addGestureRecognizer:lp];
+
+    // Header del dial dentro del scroll para minimizar suavemente al hacer scroll
+    CGFloat initW = (self.view.bounds.size.width > 10) ? self.view.bounds.size.width : 375.0;
+    self.dialHeaderView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, initW, 318.0)];
+    self.dialHeaderView.clipsToBounds = YES;
 
     self.summaryLabel = [UILabel new];
     self.summaryLabel.textAlignment = NSTextAlignmentCenter;
@@ -1106,7 +1121,15 @@
         [ws presentViewController:ac animated:YES completion:nil];
     };
     self.sunburst.onDrillLevelChanged = ^{
-        ws.backSunBtn.hidden = !ws.sunburst.canGoBack;
+        BOOL canBack = ws.sunburst.canGoBack;
+        ws.backSunBtn.hidden = !canBack;
+        ws.miniBackBtn.hidden = !canBack;
+        [ws updateMiniBarSummary];
+    };
+    self.sunburst.onDrillNode = ^(NSDictionary * _Nullable node) {
+        ws.drilledNode = node;
+        [ws updateMiniBarSummary];
+        [ws refreshDisplayedRows];
     };
 
     self.backSunBtn = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -1115,26 +1138,85 @@
     self.backSunBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [self.backSunBtn addTarget:self.sunburst action:@selector(goBack) forControlEvents:UIControlEventTouchUpInside];
 
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
-    self.tableView.dataSource = self;
-    self.tableView.delegate = self;
-    self.tableView.backgroundColor = [UIColor clearColor];
-    self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 42, 0);
-    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
-    [self.tableView addGestureRecognizer:lp];
-
-    self.basketBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.basketBtn = [EWFPillButton buttonWithType:UIButtonTypeSystem];
     self.basketBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [self.basketBtn addTarget:self action:@selector(openBasket) forControlEvents:UIControlEventTouchUpInside];
 
+    [self.dialHeaderView addSubview:self.summaryLabel];
+    [self.dialHeaderView addSubview:self.sunburst];
+    [self.dialHeaderView addSubview:self.backSunBtn];
+    [self.dialHeaderView addSubview:self.basketBtn];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.summaryLabel.topAnchor constraintEqualToAnchor:self.dialHeaderView.topAnchor constant:6],
+        [self.summaryLabel.leadingAnchor constraintEqualToAnchor:self.dialHeaderView.leadingAnchor constant:16],
+        [self.summaryLabel.trailingAnchor constraintEqualToAnchor:self.dialHeaderView.trailingAnchor constant:-16],
+
+        [self.sunburst.topAnchor constraintEqualToAnchor:self.summaryLabel.bottomAnchor constant:4],
+        [self.sunburst.centerXAnchor constraintEqualToAnchor:self.dialHeaderView.centerXAnchor],
+        [self.sunburst.widthAnchor constraintEqualToConstant:216],
+        [self.sunburst.heightAnchor constraintEqualToConstant:216],
+
+        [self.backSunBtn.topAnchor constraintEqualToAnchor:self.sunburst.topAnchor],
+        [self.backSunBtn.leadingAnchor constraintEqualToAnchor:self.dialHeaderView.leadingAnchor constant:16],
+
+        [self.basketBtn.topAnchor constraintEqualToAnchor:self.sunburst.bottomAnchor constant:8],
+        [self.basketBtn.centerXAnchor constraintEqualToAnchor:self.dialHeaderView.centerXAnchor],
+        [self.basketBtn.widthAnchor constraintEqualToConstant:220],
+        [self.basketBtn.heightAnchor constraintEqualToConstant:40]
+    ]];
+    self.tableView.tableHeaderView = self.dialHeaderView;
+
+    // Barra compacta fijada al minimizar el dial durante scroll
+    self.miniBar = [UIView new];
+    self.miniBar.alpha = 0.0;
+    self.miniBar.userInteractionEnabled = NO;
+    self.miniBar.layer.cornerCurve = kCACornerCurveCircular;
+    self.miniBar.layer.cornerRadius = 20.0;
+    self.miniBar.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIControl *miniTap = [UIControl new];
+    miniTap.translatesAutoresizingMaskIntoConstraints = NO;
+    [miniTap addTarget:self action:@selector(expandDial) forControlEvents:UIControlEventTouchUpInside];
+
+    UIImageSymbolConfiguration *icfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
+    self.miniIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chart.pie.fill" withConfiguration:icfg]];
+    self.miniIconView.contentMode = UIViewContentModeScaleAspectFit;
+    self.miniIconView.userInteractionEnabled = NO;
+    self.miniIconView.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.miniSummaryLabel = [UILabel new];
+    self.miniSummaryLabel.userInteractionEnabled = NO;
+    self.miniSummaryLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.miniSummaryLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIStackView *tapStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.miniIconView, self.miniSummaryLabel]];
+    tapStack.spacing = 7;
+    tapStack.alignment = UIStackViewAlignmentCenter;
+    tapStack.userInteractionEnabled = NO;
+    tapStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [miniTap addSubview:tapStack];
+
+    self.miniBackBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.miniBackBtn setTitle:@"←" forState:UIControlStateNormal];
+    self.miniBackBtn.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+    self.miniBackBtn.hidden = YES;
+    self.miniBackBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.miniBackBtn addTarget:self.sunburst action:@selector(goBack) forControlEvents:UIControlEventTouchUpInside];
+
+    self.miniBasketBtn = [EWFPillButton buttonWithType:UIButtonTypeSystem];
+    [self.miniBasketBtn setPillHorizontalPadding:10.0];
+    self.miniBasketBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.miniBasketBtn addTarget:self action:@selector(openBasket) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *miniRow = [[UIStackView alloc] initWithArrangedSubviews:@[miniTap, self.miniBackBtn, self.miniBasketBtn]];
+    miniRow.spacing = 8;
+    miniRow.alignment = UIStackViewAlignmentCenter;
+    miniRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.miniBar addSubview:miniRow];
+
     [self.view addSubview:self.seg];
-    [self.view addSubview:self.summaryLabel];
-    [self.view addSubview:self.sunburst];
-    [self.view addSubview:self.backSunBtn];
     [self.view addSubview:self.tableView];
-    [self.view addSubview:self.basketBtn];
+    [self.view addSubview:self.miniBar];
 
     UILayoutGuide *g = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -1142,27 +1224,28 @@
         [self.seg.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
         [self.seg.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
 
-        [self.summaryLabel.topAnchor constraintEqualToAnchor:self.seg.bottomAnchor constant:8],
-        [self.summaryLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
-        [self.summaryLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
-
-        [self.sunburst.topAnchor constraintEqualToAnchor:self.summaryLabel.bottomAnchor constant:4],
-        [self.sunburst.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.sunburst.widthAnchor constraintEqualToConstant:216],
-        [self.sunburst.heightAnchor constraintEqualToConstant:216],
-
-        [self.backSunBtn.topAnchor constraintEqualToAnchor:self.sunburst.topAnchor],
-        [self.backSunBtn.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
-
-        [self.basketBtn.topAnchor constraintEqualToAnchor:self.sunburst.bottomAnchor constant:4],
-        [self.basketBtn.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.basketBtn.widthAnchor constraintEqualToConstant:220],
-        [self.basketBtn.heightAnchor constraintEqualToConstant:44],
-
-        [self.tableView.topAnchor constraintEqualToAnchor:self.basketBtn.bottomAnchor constant:6],
+        [self.tableView.topAnchor constraintEqualToAnchor:self.seg.bottomAnchor constant:6],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.tableView.bottomAnchor constraintEqualToAnchor:g.bottomAnchor]
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+
+        [self.miniBar.topAnchor constraintEqualToAnchor:self.seg.bottomAnchor constant:4],
+        [self.miniBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
+        [self.miniBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
+        [self.miniBar.heightAnchor constraintEqualToConstant:40],
+
+        [self.miniIconView.widthAnchor constraintEqualToConstant:18],
+        [self.miniIconView.heightAnchor constraintEqualToConstant:18],
+        [tapStack.topAnchor constraintEqualToAnchor:miniTap.topAnchor],
+        [tapStack.bottomAnchor constraintEqualToAnchor:miniTap.bottomAnchor],
+        [tapStack.leadingAnchor constraintEqualToAnchor:miniTap.leadingAnchor],
+        [tapStack.trailingAnchor constraintEqualToAnchor:miniTap.trailingAnchor],
+        [self.miniBasketBtn.heightAnchor constraintEqualToConstant:28],
+
+        [miniRow.topAnchor constraintEqualToAnchor:self.miniBar.topAnchor constant:4],
+        [miniRow.bottomAnchor constraintEqualToAnchor:self.miniBar.bottomAnchor constant:-4],
+        [miniRow.leadingAnchor constraintEqualToAnchor:self.miniBar.leadingAnchor constant:12],
+        [miniRow.trailingAnchor constraintEqualToAnchor:self.miniBar.trailingAnchor constant:-8]
     ]];
 
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(runAnalyze)];
@@ -1173,12 +1256,62 @@
     [self runAnalyze];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat tw = self.tableView.bounds.size.width;
+    if (tw > 10 && self.dialHeaderView && fabs(self.dialHeaderView.frame.size.width - tw) > 0.5) {
+        CGRect f = self.dialHeaderView.frame;
+        f.size.width = tw;
+        f.size.height = 318.0;
+        self.dialHeaderView.frame = f;
+        self.tableView.tableHeaderView = self.dialHeaderView;
+    }
+}
+
+- (void)expandDial {
+    [self.tableView setContentOffset:CGPointMake(0, -self.tableView.adjustedContentInset.top) animated:YES];
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    CGFloat y = scrollView.contentOffset.y + scrollView.adjustedContentInset.top;
+    CGFloat p = MIN(1.0, MAX(0.0, y / 220.0));
+    CGFloat sc = 1.0 - 0.32 * p;
+    self.sunburst.transform = CGAffineTransformMakeScale(sc, sc);
+    self.sunburst.alpha = MAX(0.0, 1.0 - p * 1.35);
+
+    CGFloat ma = MIN(1.0, MAX(0.0, (y - 165.0) / 55.0));
+    self.miniBar.alpha = ma;
+    self.miniBar.userInteractionEnabled = (ma > 0.5);
+}
+
+- (void)updateMiniBarSummary {
+    NSString *volTitle = (self.seg.selectedSegmentIndex == 1) ? [EWFI18n tr:@"vol_photos"] : [EWFI18n tr:@"vol_documents"];
+    NSString *lvlTitle = self.drilledNode[@"name"] ?: volTitle;
+    uint64_t bytes = self.drilledNode ? [self.drilledNode[@"size"] unsignedLongLongValue] : self.currentTotalBytes;
+    self.miniSummaryLabel.text = [NSString stringWithFormat:@"%@ · %@", lvlTitle, [EWFI18n formatBytes:bytes]];
+}
+
 - (void)applyTheme {
     EWFThemeEngine *t = [EWFThemeEngine shared];
     [t applyBackgroundToView:self.view];
     self.summaryLabel.font = [t captionFontOfSize:12.5];
     self.summaryLabel.textColor = [t onSurfaceVariantColor];
     [t styleButton:self.basketBtn variant:EWFButtonVariantFilled];
+
+    self.miniBar.backgroundColor = [t cardColor];
+    self.miniBar.layer.borderWidth = 0.8;
+    self.miniBar.layer.borderColor = [t outlineVariantColor].CGColor;
+    self.miniBar.layer.shadowColor = [UIColor blackColor].CGColor;
+    self.miniBar.layer.shadowOpacity = 0.16;
+    self.miniBar.layer.shadowOffset = CGSizeMake(0, 4);
+    self.miniBar.layer.shadowRadius = 10;
+    self.miniIconView.tintColor = [t primaryColor];
+    self.miniSummaryLabel.font = [t sectionFontOfSize:13];
+    self.miniSummaryLabel.textColor = [t onSurfaceColor];
+    self.miniBackBtn.tintColor = [t primaryColor];
+    [t styleButton:self.miniBasketBtn variant:EWFButtonVariantTonal];
+    self.miniBasketBtn.titleLabel.font = [t sectionFontOfSize:11.5];
+
     [self.sunburst setNeedsDisplay];
     [self.tableView reloadData];
 }
@@ -1186,6 +1319,18 @@
 - (void)updateBasketButton {
     NSUInteger c = [EWFStats shared].markedPathsSnapshot.count;
     [self.basketBtn setTitle:[EWFI18n tr:@"view_marked_list" withArgs:@[@(c).stringValue]] forState:UIControlStateNormal];
+    [self.miniBasketBtn setTitle:[NSString stringWithFormat:@"Lista (%lu)", (unsigned long)c] forState:UIControlStateNormal];
+    [self.tableView reloadData];
+}
+
+- (void)refreshDisplayedRows {
+    if (self.drilledNode) {
+        self.displayedRows = self.drilledNode[@"items"] ?: self.drilledNode[@"children"] ?: @[];
+    } else if (self.seg.selectedSegmentIndex == 1) {
+        self.displayedRows = self.rootAlbums ?: @[];
+    } else {
+        self.displayedRows = self.topFiles ?: @[];
+    }
     [self.tableView reloadData];
 }
 
@@ -1199,12 +1344,19 @@
         uint64_t freeBytes = [vols.firstObject[@"freeBytes"] unsignedLongLongValue];
         dispatch_async(dispatch_get_main_queue(), ^{
             uint64_t total = [res[@"total"] unsignedLongLongValue];
+            self.currentTotalBytes = total;
             self.summaryLabel.text = [NSString stringWithFormat:@"%@: %@ · Libre iPhone: %@\nMantén pulsado un archivo para marcarlo",
                                       title, [EWFI18n formatBytes:total], [EWFI18n formatBytes:freeBytes]];
+            self.drilledNode = nil;
+            self.rootAlbums = res[@"albums"] ?: @[];
+            self.topFiles = res[@"topFiles"] ?: @[];
             [self.sunburst updateWithTotal:total children:res[@"children"] ?: @[] centerTitle:title];
             self.backSunBtn.hidden = YES;
-            self.topFiles = res[@"topFiles"] ?: @[];
-            [self.tableView reloadData];
+            self.miniBackBtn.hidden = YES;
+            [self updateMiniBarSummary];
+            [self refreshDisplayedRows];
+            [self.tableView setContentOffset:CGPointMake(0, -self.tableView.adjustedContentInset.top) animated:NO];
+            [self scrollViewDidScroll:self.tableView];
         });
     });
 }
@@ -1213,10 +1365,12 @@
     if (gr.state != UIGestureRecognizerStateBegan) return;
     CGPoint pt = [gr locationInView:self.tableView];
     NSIndexPath *ip = [self.tableView indexPathForRowAtPoint:pt];
-    if (!ip || ip.row >= (NSInteger)self.topFiles.count) return;
+    if (!ip || ip.row >= (NSInteger)self.displayedRows.count) return;
+    NSDictionary *row = self.displayedRows[ip.row];
+    if ([row[@"isAlbum"] boolValue] || [row[@"children"] count] > 0) return;
     UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
     [haptic impactOccurred];
-    [[EWFStats shared] toggleMarkPath:self.topFiles[ip.row][@"path"]];
+    [[EWFStats shared] toggleMarkPath:row[@"path"]];
 }
 
 - (void)openBasket {
@@ -1248,31 +1402,50 @@
     [self presentViewController:ac animated:YES completion:nil];
 }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.topFiles.count; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.displayedRows.count; }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"top"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"top"];
-    NSDictionary *f = self.topFiles[indexPath.row];
-    NSString *vp = f[@"path"];
-    BOOL marked = [[EWFStats shared] isPathMarked:vp];
+    NSDictionary *f = self.displayedRows[indexPath.row];
+    NSString *vp = f[@"path"] ?: @"";
+    BOOL isAlbum = [f[@"isAlbum"] boolValue];
+    BOOL isContainer = isAlbum || ([f[@"children"] count] > 0);
+    BOOL marked = !isContainer && [[EWFStats shared] isPathMarked:vp];
     EWFThemeEngine *t = [EWFThemeEngine shared];
 
     UIListContentConfiguration *cfg = [cell defaultContentConfiguration];
     cfg.text = f[@"name"];
     cfg.textProperties.font = [t titleFontOfSize:14.5];
     cfg.textProperties.color = [t onSurfaceColor];
-    cfg.secondaryText = [NSString stringWithFormat:@"%@ · %@", [EWFI18n formatBytes:[f[@"size"] unsignedLongLongValue]], vp];
+    if (isAlbum) {
+        cfg.image = [UIImage systemImageNamed:@"rectangle.stack.fill"];
+        cfg.imageProperties.tintColor = [t primaryColor];
+        cfg.secondaryText = [NSString stringWithFormat:@"%lu elementos · %@", (unsigned long)[f[@"count"] unsignedIntegerValue], [EWFI18n formatBytes:[f[@"size"] unsignedLongLongValue]]];
+    } else if (isContainer) {
+        cfg.image = [UIImage systemImageNamed:@"folder.fill"];
+        cfg.imageProperties.tintColor = [t primaryColor];
+        cfg.secondaryText = [NSString stringWithFormat:@"%@ · %@", [EWFI18n formatBytes:[f[@"size"] unsignedLongLongValue]], vp];
+    } else {
+        cfg.image = nil;
+        cfg.secondaryText = [NSString stringWithFormat:@"%@ · %@", [EWFI18n formatBytes:[f[@"size"] unsignedLongLongValue]], vp];
+    }
     cfg.secondaryTextProperties.font = [t captionFontOfSize:12];
     cfg.secondaryTextProperties.color = [t onSurfaceVariantColor];
     cell.contentConfiguration = cfg;
     cell.backgroundColor = [t cardColor];
-    cell.accessoryType = marked ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.accessoryType = isContainer
+        ? UITableViewCellAccessoryDisclosureIndicator
+        : (marked ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone);
     return cell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    NSDictionary *f = self.topFiles[indexPath.row];
+    NSDictionary *f = self.displayedRows[indexPath.row];
+    if ([f[@"isAlbum"] boolValue] || [f[@"children"] count] > 0) {
+        [self.sunburst drillIntoNode:f];
+        return;
+    }
     [[EWFStats shared] toggleMarkPath:f[@"path"]];
 }
 
@@ -1291,7 +1464,9 @@
     self.title = [EWFI18n tr:@"tab_settings"];
     self.table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStyleInsetGrouped];
     self.table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.table.contentInset = UIEdgeInsetsMake(0, 0, 44, 0);
+    self.table.contentInset = UIEdgeInsetsMake(0, 0, 18, 0);
+    self.table.estimatedRowHeight = 52;
+    self.table.rowHeight = UITableViewAutomaticDimension;
     self.table.dataSource = self;
     self.table.delegate = self;
     [self.view addSubview:self.table];
@@ -1327,17 +1502,20 @@
     UIStackView *row = [UIStackView new];
     row.spacing = 8;
     row.distribution = UIStackViewDistributionEqualSpacing;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
     EWFThemeEngine *t = [EWFThemeEngine shared];
     for (NSNumber *num in [EWFThemeEngine allMonetAccents]) {
         EWFMonetAccent a = (EWFMonetAccent)num.integerValue;
         UIButton *dot = [UIButton buttonWithType:UIButtonTypeCustom];
         dot.backgroundColor = [EWFThemeEngine seedColorForMonet:a];
-        dot.layer.cornerRadius = 13;
+        dot.layer.cornerCurve = kCACornerCurveCircular;
+        dot.layer.cornerRadius = 14.0;
         dot.layer.borderWidth = (t.monetAccent == a) ? 3.0 : 1.0;
-        dot.layer.borderColor = (t.monetAccent == a) ? [t onSurfaceColor].CGColor : [UIColor colorWithWhite:1 alpha:0.5].CGColor;
+        dot.layer.borderColor = (t.monetAccent == a) ? [t onSurfaceColor].CGColor : [UIColor colorWithWhite:1 alpha:0.55].CGColor;
         dot.tag = num.integerValue;
-        [dot.widthAnchor constraintEqualToConstant:26].active = YES;
-        [dot.heightAnchor constraintEqualToConstant:26].active = YES;
+        [dot.widthAnchor constraintEqualToConstant:28].active = YES;
+        [dot.heightAnchor constraintEqualToConstant:28].active = YES;
         [dot addTarget:self action:@selector(selectMonetDot:) forControlEvents:UIControlEventTouchUpInside];
         [row addArrangedSubview:dot];
     }
@@ -1366,9 +1544,27 @@
             cfg.secondaryText = [EWFThemeEngine displayNameForSkin:t.selectedSkin];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         } else if (t.isMaterialYouSkin && indexPath.row == 1) {
-            cfg.text = [EWFI18n tr:@"theme_color"];
-            cell.accessoryView = [self monetSwatchRow];
-            [cell.accessoryView sizeToFit];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            UILabel *titleLbl = [UILabel new];
+            titleLbl.text = [EWFI18n tr:@"theme_color"];
+            titleLbl.font = [t titleFontOfSize:15];
+            titleLbl.textColor = [t onSurfaceColor];
+            titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
+            [cell.contentView addSubview:titleLbl];
+
+            UIView *swatches = [self monetSwatchRow];
+            [cell.contentView addSubview:swatches];
+
+            [NSLayoutConstraint activateConstraints:@[
+                [titleLbl.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:12],
+                [titleLbl.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:20],
+                [titleLbl.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-20],
+                [swatches.topAnchor constraintEqualToAnchor:titleLbl.bottomAnchor constant:10],
+                [swatches.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:20],
+                [swatches.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-20],
+                [swatches.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-12]
+            ]];
+            return cell;
         } else {
             cfg.text = [EWFI18n tr:@"appearance_mode"];
             NSArray *names = @[@"Sistema", @"Claro", @"Oscuro"];

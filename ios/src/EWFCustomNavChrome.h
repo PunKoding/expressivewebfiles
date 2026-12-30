@@ -5,11 +5,9 @@ NS_ASSUME_NONNULL_BEGIN
 @interface EWFCustomTabBarView : UIView
 
 @property (nonatomic, assign) NSUInteger selectedIndex;
-@property (nonatomic, weak, nullable) UIView *glassBackdropSource;
 @property (nonatomic, copy, nullable) void (^onSelectTab)(NSUInteger index);
 
 - (void)applyCurrentThemeAnimated:(BOOL)animated;
-- (void)invalidateGlassBackdrop;
 
 @end
 

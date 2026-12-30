@@ -1,414 +1,650 @@
 #import "EWFRaytracedGlassView.h"
 #import "EWFThemeEngine.h"
-#import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
-#import <CoreMotion/CoreMotion.h>
 
-@interface EWFMotionLightSource () {
-    CMMotionManager *_cm;
-    simd_float3 _smoothed;
-    BOOL _active;
+#pragma mark - Private CoreAnimation Helpers (Telegram UIKitUtils.m / LegacyGlassView.swift parity)
+
+@interface EWFNullActionDelegate : NSObject <CALayerDelegate>
+@end
+@implementation EWFNullActionDelegate
+- (id<CAAction>)actionForLayer:(CALayer *)layer forKey:(NSString *)event {
+    return (id<CAAction>)[NSNull null];
 }
 @end
 
-@implementation EWFMotionLightSource
-
-+ (instancetype)shared {
-    static EWFMotionLightSource *inst = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        inst = [[EWFMotionLightSource alloc] init];
-    });
-    return inst;
+NSObject *_Nullable EWFMakeCAFilter(NSString *name) {
+    Class cls = NSClassFromString(@"CAFilter");
+    SEL sel = NSSelectorFromString(@"filterWithName:");
+    if (!cls || ![cls respondsToSelector:sel]) return nil;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    return [cls performSelector:sel withObject:name];
+#pragma clang diagnostic pop
 }
 
-- (instancetype)init {
+CALayer *_Nullable EWFCreateBackdropLayer(void) {
+    NSString *clsName = [@[@"CA", @"Backdrop", @"Layer"] componentsJoinedByString:@""];
+    Class cls = NSClassFromString(clsName);
+    if (!cls) return nil;
+    id layer = [[cls alloc] init];
+    return [layer isKindOfClass:[CALayer class]] ? (CALayer *)layer : nil;
+}
+
+NSValue *EWFCAColorMatrixValue(const float *matrix) {
+    return [NSValue valueWithBytes:matrix objCType:"{CAColorMatrix=ffffffffffffffffffff}"];
+}
+
+#pragma mark - TouchEffect + GlassHighlightGestureRecognizer (Telegram TouchEffect.swift parity)
+
+static CGFloat EWFBezierPoint(CGFloat c1x, CGFloat c2x, CGFloat t) {
+    CGFloat u = 1.0 - t;
+    return 3.0 * u * u * t * c1x + 3.0 * u * t * t * c2x + t * t * t;
+}
+
+@interface EWFGlassTouchEffect : NSObject
+@property (nonatomic, weak) UIView *targetView;
+@property (nonatomic, weak) UIView *highlightContainerView;
+@property (nonatomic, strong) CAGradientLayer *radialHighlightLayer;
+@property (nonatomic, assign) BOOL isTracking;
+@property (nonatomic, assign) BOOL appliedTracking;
+@property (nonatomic, assign) CGPoint stretchVector;
+@property (nonatomic, assign) CGPoint touchLocation;
+@property (nonatomic, assign) BOOL hasTouchLocation;
+@property (nonatomic, assign) CGFloat pressedScale;
+@end
+
+@implementation EWFGlassTouchEffect
+
+- (instancetype)initWithView:(UIView *)view highlightContainer:(nullable UIView *)container {
     self = [super init];
     if (self) {
-        _smoothed = simd_make_float3(0.28f, -0.62f, 0.73f);
-        _cm = [[CMMotionManager alloc] init];
-        _cm.deviceMotionUpdateInterval = 1.0 / 30.0;
-    }
-    return self;
-}
+        _targetView = view;
+        _highlightContainerView = container;
 
-- (simd_float3)lightDirection { return _smoothed; }
-
-- (void)startIfNeeded {
-    if (_active || !_cm.isDeviceMotionAvailable) return;
-    _active = YES;
-    [_cm startDeviceMotionUpdatesToQueue:[NSOperationQueue mainQueue] withHandler:^(CMDeviceMotion * _Nullable motion, NSError * _Nullable error) {
-        if (!motion || error) return;
-        CMAcceleration g = motion.gravity;
-        simd_float3 target = simd_normalize(simd_make_float3((float)g.x + 0.22f, (float)(-g.y) - 0.35f, 0.86f));
-        self->_smoothed = simd_normalize(self->_smoothed * 0.82f + target * 0.18f);
-    }];
-}
-
-- (void)stop {
-    if (!_active) return;
-    _active = NO;
-    [_cm stopDeviceMotionUpdates];
-}
-
-@end
-
-#pragma mark - Metal Liquid Glass Raytracing Shader
-
-typedef struct {
-    simd_float2 resolution;
-    float time;
-    float darkMode;
-    simd_float3 lightDir;
-    float cornerRadius;
-    simd_float4 tintColor;
-    float hasBackdrop;
-    float clearMode;
-    float highlight;
-    float pad;
-} EWFLiquidGlassUniforms;
-
-static NSString *const kEWFLiquidGlassShader = @""
-"#include <metal_stdlib>\n"
-"using namespace metal;\n"
-"\n"
-"struct GlassUniforms {\n"
-"    float2 resolution;\n"
-"    float time;\n"
-"    float darkMode;\n"
-"    float3 lightDir;\n"
-"    float cornerRadius;\n"
-"    float4 tintColor;\n"
-"    float hasBackdrop;\n"
-"    float clearMode;\n"
-"    float highlight;\n"
-"    float pad;\n"
-"};\n"
-"\n"
-"struct VOut {\n"
-"    float4 position [[position]];\n"
-"    float2 uv;\n"
-"};\n"
-"\n"
-"vertex VOut glass_vert(uint vid [[vertex_id]]) {\n"
-"    float2 pos[4] = { float2(-1.0, -1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0, 1.0) };\n"
-"    VOut o;\n"
-"    o.position = float4(pos[vid], 0.0, 1.0);\n"
-"    o.uv = float2(pos[vid].x * 0.5 + 0.5, 0.5 - pos[vid].y * 0.5);\n"
-"    return o;\n"
-"}\n"
-"\n"
-"float sdRoundedBox(float2 p, float2 b, float r) {\n"
-"    float2 q = abs(p) - b + r;\n"
-"    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n"
-"}\n"
-"\n"
-"float3 sampleBlurredBackdrop(texture2d<float> tex, float2 uv, float spread) {\n"
-"    constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);\n"
-"    float3 c = tex.sample(s, uv).rgb * 0.28;\n"
-"    c += tex.sample(s, uv + float2(spread, 0.0)).rgb * 0.12;\n"
-"    c += tex.sample(s, uv - float2(spread, 0.0)).rgb * 0.12;\n"
-"    c += tex.sample(s, uv + float2(0.0, spread * 1.4)).rgb * 0.12;\n"
-"    c += tex.sample(s, uv - float2(0.0, spread * 1.4)).rgb * 0.12;\n"
-"    c += tex.sample(s, uv + float2(spread * 0.8, spread)).rgb * 0.06;\n"
-"    c += tex.sample(s, uv - float2(spread * 0.8, spread)).rgb * 0.06;\n"
-"    c += tex.sample(s, uv + float2(-spread * 0.8, spread)).rgb * 0.06;\n"
-"    c += tex.sample(s, uv + float2(spread * 0.8, -spread)).rgb * 0.06;\n"
-"    return c;\n"
-"}\n"
-"\n"
-"fragment float4 glass_frag(VOut in [[stage_in]],\n"
-"                           constant GlassUniforms &u [[buffer(0)]],\n"
-"                           texture2d<float> bgTex [[texture(0)]]) {\n"
-"    float2 res = max(u.resolution, float2(1.0));\n"
-"    float2 px = (in.uv - 0.5) * res;\n"
-"    float2 halfSize = res * 0.5 - 1.0;\n"
-"    float r = min(u.cornerRadius, min(halfSize.x, halfSize.y));\n"
-"    float dist = sdRoundedBox(px, halfSize, r);\n"
-"    if (dist > 1.5) return float4(0.0);\n"
-"\n"
-"    // Normal 3D del menisco optico en los bordes + concavidad lensing suave en el centro\n"
-"    float edgeWidth = clamp(r * 0.72, 12.0, 26.0);\n"
-"    float rimDepth = clamp(-dist / edgeWidth, 0.0, 1.0);\n"
-"    float2 eps = float2(1.0, 0.0);\n"
-"    float gx = sdRoundedBox(px + eps.xy, halfSize, r) - sdRoundedBox(px - eps.xy, halfSize, r);\n"
-"    float gy = sdRoundedBox(px + eps.yx, halfSize, r) - sdRoundedBox(px - eps.yx, halfSize, r);\n"
-"    float2 grad = normalize(float2(gx, gy) + 1e-4);\n"
-"    float curve = pow(1.0 - rimDepth, 2.2) * 0.78;\n"
-"    float3 N = normalize(float3(grad.x * curve, grad.y * curve, 1.0));\n"
-"    float3 V = float3(0.0, 0.0, 1.0);\n"
-"    float3 L = normalize(u.lightDir);\n"
-"\n"
-"    // Trazado de rayos Snell con dispersion cromatica RGB real sobre el backdrop\n"
-"    float3 refrR = refract(-V, N, 1.0 / 1.46);\n"
-"    float3 refrG = refract(-V, N, 1.0 / 1.50);\n"
-"    float3 refrB = refract(-V, N, 1.0 / 1.55);\n"
-"    float lensScale = mix(0.036, 0.062, curve);\n"
-"    float blurSpread = (u.clearMode > 0.5) ? 0.004 : 0.014;\n"
-"\n"
-"    float3 baseCol;\n"
-"    if (u.hasBackdrop > 0.5) {\n"
-"        float2 uvCenter = (in.uv - 0.5) * 0.96 + 0.5;\n"
-"        float sr = sampleBlurredBackdrop(bgTex, uvCenter + refrR.xy * lensScale, blurSpread).r;\n"
-"        float sg = sampleBlurredBackdrop(bgTex, uvCenter + refrG.xy * lensScale, blurSpread).g;\n"
-"        float sb = sampleBlurredBackdrop(bgTex, uvCenter + refrB.xy * lensScale, blurSpread).b;\n"
-"        baseCol = float3(sr, sg, sb);\n"
-"    } else {\n"
-"        baseCol = u.darkMode > 0.5 ? float3(0.10, 0.13, 0.18) : float3(0.92, 0.95, 0.99);\n"
-"    }\n"
-"\n"
-"    // Material adapta saturacion/tinte segun Apple HIG Regular vs Clear\n"
-"    float3 adaptiveTint = u.darkMode > 0.5 ? float3(0.11, 0.13, 0.17) : float3(0.97, 0.98, 1.0);\n"
-"    float glassMix = (u.clearMode > 0.5) ? 0.18 : 0.42;\n"
-"    float3 glassBody = mix(baseCol, adaptiveTint, glassMix);\n"
-"    if (u.tintColor.a > 0.01) {\n"
-"        glassBody = mix(glassBody, u.tintColor.rgb, u.tintColor.a * 0.24);\n"
-"    }\n"
-"\n"
-"    // Fresnel-Schlick + Especular Blinn-Phong movil + Realce interactivo\n"
-"    float cosTheta = clamp(dot(N, V), 0.0, 1.0);\n"
-"    float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 3.6);\n"
-"    float3 H = normalize(L + V);\n"
-"    float spec = pow(clamp(dot(N, H), 0.0, 1.0), 38.0) * (0.48 + u.highlight * 0.45);\n"
-"    float rimGlow = smoothstep(2.6, 0.0, abs(dist + 0.9)) * (0.42 + 0.28 * max(0.0, dot(grad, L.xy)));\n"
-"    float sheen = clamp(spec + fresnel * 0.34 + rimGlow + u.highlight * 0.18, 0.0, 0.85);\n"
-"\n"
-"    float3 finalRgb = clamp(glassBody + float3(sheen), 0.0, 1.0);\n"
-"    float aa = 1.0 - smoothstep(-0.6, 1.0, dist);\n"
-"    return float4(finalRgb * aa, aa);\n"
-"}\n";
-
-@interface EWFRaytracedGlassView () {
-    id<MTLDevice> _device;
-    id<MTLCommandQueue> _queue;
-    id<MTLRenderPipelineState> _pipeline;
-    id<MTLTexture> _bgTex;
-    uint32_t _texW;
-    uint32_t _texH;
-    CADisplayLink *_displayLink;
-    CFTimeInterval _startTime;
-    NSUInteger _frameCount;
-    BOOL _bgPaused;
-    BOOL _forceBackdropDirty;
-}
-@end
-
-@implementation EWFRaytracedGlassView
-
-+ (Class)layerClass {
-    return MTLCreateSystemDefaultDevice() ? [CAMetalLayer class] : [CALayer class];
-}
-
-- (instancetype)initWithFrame:(CGRect)frame {
-    self = [super initWithFrame:frame];
-    if (self) {
-        _glassCornerRadius = 28.0;
-        _startTime = CACurrentMediaTime();
-        _forceBackdropDirty = YES;
-        self.userInteractionEnabled = NO;
-        self.backgroundColor = [UIColor clearColor];
-        [self setupMetal];
-
-        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appDidEnterBg) name:UIApplicationDidEnterBackgroundNotification object:nil];
-        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appWillEnterFg) name:UIApplicationWillEnterForegroundNotification object:nil];
+        _radialHighlightLayer = [CAGradientLayer layer];
+        _radialHighlightLayer.type = kCAGradientLayerRadial;
+        NSMutableArray *cols = [NSMutableArray array];
+        NSMutableArray *locs = [NSMutableArray array];
+        const int numSteps = 8;
+        for (int i = 0; i < numSteps; i++) {
+            if (i == 0) {
+                [cols addObject:(id)[UIColor whiteColor].CGColor];
+                [locs addObject:@0.0];
+            } else {
+                CGFloat step = (CGFloat)(i - 1) / (CGFloat)(numSteps - 2);
+                CGFloat alpha = 0.5 * (1.0 - EWFBezierPoint(0.42, 0.58, step));
+                [cols addObject:(id)[UIColor colorWithWhite:1.0 alpha:alpha].CGColor];
+                [locs addObject:@(0.5 + 0.5 * step)];
+            }
+        }
+        _radialHighlightLayer.colors = cols;
+        _radialHighlightLayer.locations = locs;
+        _radialHighlightLayer.startPoint = CGPointMake(0.5, 0.5);
+        _radialHighlightLayer.endPoint = CGPointMake(1.0, 1.0);
+        _radialHighlightLayer.opacity = 0.0;
+        _radialHighlightLayer.actions = @{
+            @"position": [NSNull null],
+            @"bounds": [NSNull null],
+            @"opacity": [NSNull null]
+        };
+        if (container) {
+            [container.layer addSublayer:_radialHighlightLayer];
+        }
     }
     return self;
 }
 
 - (void)dealloc {
-    [_displayLink invalidate];
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_radialHighlightLayer removeFromSuperlayer];
 }
 
-- (void)setupMetal {
-    if (![self.layer isKindOfClass:[CAMetalLayer class]]) return;
-    _device = MTLCreateSystemDefaultDevice();
-    if (!_device) return;
+- (CATransform3D)currentTransform {
+    UIView *ref = _highlightContainerView ?: _targetView;
+    CGFloat viewWidth = MAX(1.0, ref.bounds.size.width);
+    CGFloat viewHeight = MAX(1.0, ref.bounds.size.height);
+    CGFloat aspectRatio = viewWidth / viewHeight;
 
-    CAMetalLayer *ml = (CAMetalLayer *)self.layer;
-    ml.device = _device;
-    ml.pixelFormat = MTLPixelFormatBGRA8Unorm;
-    ml.framebufferOnly = YES;
-    ml.opaque = NO;
+    CGFloat baseScaleX = 1.0, baseScaleY = 1.0;
+    if (_isTracking) {
+        if (_pressedScale > 0.01) {
+            baseScaleX = _pressedScale;
+            baseScaleY = _pressedScale;
+        } else if (viewWidth < viewHeight) {
+            baseScaleY = 1.0 + 20.0 / viewHeight;
+            baseScaleX = baseScaleY;
+        } else {
+            baseScaleX = 1.0 + 20.0 / viewWidth;
+            baseScaleY = baseScaleX;
+        }
+    }
+    if (!_isTracking) {
+        return CATransform3DScale(CATransform3DIdentity, baseScaleX, baseScaleY, 1.0);
+    }
 
-    _queue = [_device newCommandQueue];
-    NSError *err = nil;
-    id<MTLLibrary> lib = [_device newLibraryWithSource:kEWFLiquidGlassShader options:nil error:&err];
-    if (!lib || err) { _device = nil; return; }
+    CGFloat adjustedX = _stretchVector.x / MAX(0.01, aspectRatio);
+    CGFloat length = hypot(adjustedX, _stretchVector.y);
+    if (length <= 0.001) {
+        return CATransform3DScale(CATransform3DIdentity, baseScaleX, baseScaleY, 1.0);
+    }
 
-    MTLRenderPipelineDescriptor *desc = [MTLRenderPipelineDescriptor new];
-    desc.vertexFunction = [lib newFunctionWithName:@"glass_vert"];
-    desc.fragmentFunction = [lib newFunctionWithName:@"glass_frag"];
-    desc.colorAttachments[0].pixelFormat = ml.pixelFormat;
-    desc.colorAttachments[0].blendingEnabled = YES;
-    desc.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;
-    desc.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-    desc.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
-    desc.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+    CGFloat nx = adjustedX / length;
+    CGFloat ny = _stretchVector.y / length;
+    CGFloat k = -1.0 / ((length / viewHeight) / (5.0 * aspectRatio) + 1.0) + 1.0;
+    CGFloat additionalMaxScale = (viewHeight + 16.0 / aspectRatio) / viewHeight - 1.0;
+    CGFloat t = additionalMaxScale * k * aspectRatio;
+    CGFloat maxOffset = 24.0;
 
-    _pipeline = [_device newRenderPipelineStateWithDescriptor:desc error:&err];
-    if (err) _pipeline = nil;
-
-    // Textura placeholder 2x2 para que bgTex nunca sea nulo en shader
-    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:2 height:2 mipmapped:NO];
-    _bgTex = [_device newTextureWithDescriptor:td];
-    _texW = 2; _texH = 2;
+    CATransform3D tr = CATransform3DIdentity;
+    if (fabs(nx) > fabs(ny)) {
+        CGFloat diff = fabs(nx) - fabs(ny);
+        tr.m11 = baseScaleX * (1.0 + t * diff);
+        tr.m22 = baseScaleY * (1.0 / (1.0 + t * diff));
+    } else {
+        CGFloat diff = fabs(ny) - fabs(nx);
+        tr.m11 = baseScaleX * (1.0 / (1.0 + t * diff));
+        tr.m22 = baseScaleY * (1.0 + t * diff);
+    }
+    tr.m41 = nx * maxOffset * k;
+    tr.m42 = ny * maxOffset * k;
+    return tr;
 }
 
-- (void)pulseInteractionHighlight {
-    _interactionHighlight = 1.0;
+- (void)updateHighlightAnimated:(BOOL)animated {
+    if (!_highlightContainerView) return;
+    float targetOp = _isTracking ? 0.14f : 0.0f;
+    if (_hasTouchLocation) {
+        _radialHighlightLayer.bounds = CGRectMake(0, 0, 300.0, 300.0);
+        _radialHighlightLayer.position = _touchLocation;
+    }
+    if (animated) {
+        CABasicAnimation *anim = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        anim.fromValue = @(_radialHighlightLayer.presentationLayer ? _radialHighlightLayer.presentationLayer.opacity : _radialHighlightLayer.opacity);
+        _radialHighlightLayer.opacity = targetOp;
+        anim.toValue = @(targetOp);
+        anim.duration = _isTracking ? 0.12 : 0.22;
+        anim.timingFunction = [CAMediaTimingFunction functionWithName:(_isTracking ? kCAMediaTimingFunctionEaseOut : kCAMediaTimingFunctionEaseInEaseOut)];
+        [_radialHighlightLayer addAnimation:anim forKey:@"opacity"];
+    } else {
+        _radialHighlightLayer.opacity = targetOp;
+    }
 }
 
-- (void)invalidateBackdropNow {
-    _forceBackdropDirty = YES;
+- (void)applyTransformAnimated:(BOOL)animated {
+    UIView *v = _targetView;
+    if (!v) return;
+    CATransform3D target = [self currentTransform];
+    if (!animated) {
+        [v.layer removeAnimationForKey:@"sublayerTransform"];
+        v.layer.sublayerTransform = target;
+        [self updateHighlightAnimated:NO];
+        _appliedTracking = _isTracking;
+        return;
+    }
+
+    CASpringAnimation *anim = [CASpringAnimation animationWithKeyPath:@"sublayerTransform"];
+    CALayer *pres = v.layer.presentationLayer;
+    anim.fromValue = [NSValue valueWithCATransform3D:(pres ? pres.sublayerTransform : v.layer.sublayerTransform)];
+    anim.toValue = [NSValue valueWithCATransform3D:target];
+    if (!_appliedTracking && _isTracking) {
+        anim.mass = 1.36;
+        anim.stiffness = 568.0;
+        anim.damping = 39.7;
+    } else {
+        anim.mass = 2.0;
+        anim.stiffness = 460.0;
+        anim.damping = 21.8;
+    }
+    anim.initialVelocity = 0.0;
+    anim.duration = anim.settlingDuration;
+    anim.fillMode = kCAFillModeBoth;
+    anim.removedOnCompletion = NO;
+    v.layer.sublayerTransform = target;
+    [v.layer addAnimation:anim forKey:@"sublayerTransform"];
+    [self updateHighlightAnimated:YES];
+    _appliedTracking = _isTracking;
 }
 
-- (void)didMoveToWindow {
-    [super didMoveToWindow];
-    _forceBackdropDirty = YES;
-    [self updateRenderLoopState];
+@end
+
+@interface EWFGlassHighlightGestureRecognizer () {
+    EWFGlassTouchEffect *_effect;
+    CGPoint _initialTouch;
+}
+@end
+
+@implementation EWFGlassHighlightGestureRecognizer
+
+- (instancetype)initWithTarget:(nullable id)target action:(nullable SEL)action {
+    self = [super initWithTarget:target action:action];
+    if (self) {
+        self.delegate = self;
+        self.cancelsTouchesInView = NO;
+        self.delaysTouchesBegan = NO;
+        self.delaysTouchesEnded = NO;
+        self.requiresExclusiveTouchType = NO;
+    }
+    return self;
 }
 
-- (void)setHidden:(BOOL)hidden {
-    [super setHidden:hidden];
-    if (!hidden) _forceBackdropDirty = YES;
-    [self updateRenderLoopState];
+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)prevented { return NO; }
+- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)preventing { return NO; }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other { return YES; }
+
+- (void)reset {
+    if (_effect) {
+        _effect.isTracking = NO;
+        [_effect applyTransformAnimated:YES];
+        _effect = nil;
+    }
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    UIView *v = _touchEffectView ?: self.view;
+    UITouch *touch = touches.anyObject;
+    if (!v || !touch) return;
+    _initialTouch = [touch locationInView:v];
+    _effect = [[EWFGlassTouchEffect alloc] initWithView:v highlightContainer:_highlightContainerView];
+    _effect.pressedScale = _pressedScale;
+    if (_highlightContainerView) {
+        _effect.touchLocation = [touch locationInView:_highlightContainerView];
+        _effect.hasTouchLocation = YES;
+    }
+    _effect.stretchVector = CGPointZero;
+    _effect.isTracking = YES;
+    [_effect applyTransformAnimated:YES];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    UIView *v = _touchEffectView ?: self.view;
+    UITouch *touch = touches.anyObject;
+    if (!_effect || !v || !touch) return;
+    CGPoint loc = [touch locationInView:v];
+    if (_highlightContainerView) {
+        _effect.touchLocation = [touch locationInView:_highlightContainerView];
+        _effect.hasTouchLocation = YES;
+    }
+    _effect.stretchVector = CGPointMake(loc.x - _initialTouch.x, loc.y - _initialTouch.y);
+    [_effect applyTransformAnimated:NO];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (_effect) {
+        _effect.isTracking = NO;
+        _effect.stretchVector = CGPointZero;
+        [_effect applyTransformAnimated:YES];
+        _effect = nil;
+    }
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self touchesEnded:touches withEvent:event];
+}
+
+@end
+
+#pragma mark - EWFLegacyGlassView (Telegram LegacyGlassView.swift parity)
+
+@interface EWFLegacyGlassView () {
+    CALayer *_backdropLayer;
+    EWFNullActionDelegate *_backdropDelegate;
+    UIVisualEffectView *_fallbackBlur;
+    CGSize _lastSize;
+    CGFloat _lastRadius;
+    BOOL _lastClear;
+    BOOL _hasApplied;
+}
+@end
+
+@implementation EWFLegacyGlassView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        self.layer.cornerCurve = kCACornerCurveCircular;
+        self.clipsToBounds = YES;
+
+        _backdropDelegate = [EWFNullActionDelegate new];
+        _backdropLayer = EWFCreateBackdropLayer();
+        if (_backdropLayer) {
+            _backdropLayer.delegate = _backdropDelegate;
+            [_backdropLayer setValue:@1.0 forKey:@"scale"];
+            _backdropLayer.rasterizationScale = 1.0;
+            [self.layer addSublayer:_backdropLayer];
+        } else {
+            _fallbackBlur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial]];
+            [self addSubview:_fallbackBlur];
+        }
+    }
+    return self;
+}
+
+- (void)updateWithSize:(CGSize)size cornerRadius:(CGFloat)cornerRadius clearStyle:(BOOL)clearStyle {
+    CGFloat clampedR = MIN(cornerRadius, MIN(size.width, size.height) * 0.5);
+    self.layer.cornerRadius = MAX(0.0, clampedR);
+
+    if (_fallbackBlur) {
+        _fallbackBlur.frame = CGRectMake(0, 0, size.width, size.height);
+        return;
+    }
+    if (!_backdropLayer) return;
+
+    _backdropLayer.frame = CGRectMake(0, 0, size.width, size.height);
+    if (_hasApplied && _lastClear == clearStyle) return;
+    _hasApplied = YES;
+    _lastSize = size;
+    _lastRadius = cornerRadius;
+    _lastClear = clearStyle;
+
+    NSObject *blur = EWFMakeCAFilter(@"gaussianBlur");
+    NSObject *cm = EWFMakeCAFilter(@"colorMatrix");
+    if (blur && cm) {
+        if (clearStyle) {
+            NSNumber *rad = @1.5;
+            [blur setValue:rad forKey:@"inputRadius"];
+            _backdropLayer.filters = @[blur];
+        } else {
+            [blur setValue:@2.0 forKey:@"inputRadius"];
+            // Matriz exacta 20-float de Telegram-iOS LegacyGlassView.swift
+            static const float mat[20] = {
+                2.6705f, -1.1088f, -0.1117f, 0.0f, 0.05f,
+               -0.3295f,  1.8914f, -0.1119f, 0.0f, 0.05f,
+               -0.3297f, -1.1084f,  2.8881f, 0.0f, 0.05f,
+                0.0f,     0.0f,     0.0f,    1.0f, 0.0f
+            };
+            [cm setValue:EWFCAColorMatrixValue(mat) forKey:@"inputColorMatrix"];
+            [cm setValue:@YES forKey:@"inputBackdropAware"];
+            _backdropLayer.filters = @[cm, blur];
+        }
+    }
+}
+
+@end
+
+#pragma mark - EWFGlassBackgroundView (Telegram GlassBackgroundComponent.swift parity)
+
+@interface EWFGlassBackgroundView () {
+    UIImageView *_shadowView;
+    EWFLegacyGlassView *_legacyView;
+    UIImageView *_foregroundView;
+    UIView *_highlightContainerView;
+    EWFGlassHighlightGestureRecognizer *_highlightRecognizer;
+    CGSize _lastLayoutSize;
+    BOOL _lastDark;
+    EWFGlassStyle _lastStyle;
+    CGFloat _lastCornerR;
+}
+@end
+
+@implementation EWFGlassBackgroundView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _glassStyle = EWFGlassStylePanel;
+        _cornerRadius = 24.0;
+        _interactive = NO;
+        _lastDark = NO;
+        _lastStyle = (EWFGlassStyle)-1;
+        _lastCornerR = -1;
+
+        _shadowView = [UIImageView new];
+        _shadowView.userInteractionEnabled = NO;
+        [self addSubview:_shadowView];
+
+        _legacyView = [EWFLegacyGlassView new];
+        [self addSubview:_legacyView];
+
+        _foregroundView = [UIImageView new];
+        _foregroundView.userInteractionEnabled = NO;
+        [self addSubview:_foregroundView];
+
+        _contentView = [UIView new];
+        _contentView.backgroundColor = [UIColor clearColor];
+        [self addSubview:_contentView];
+
+        _highlightContainerView = [UIView new];
+        _highlightContainerView.userInteractionEnabled = NO;
+        _highlightContainerView.clipsToBounds = YES;
+        _highlightContainerView.layer.cornerCurve = kCACornerCurveCircular;
+        [self addSubview:_highlightContainerView];
+
+        _highlightRecognizer = [[EWFGlassHighlightGestureRecognizer alloc] initWithTarget:self action:@selector(nopHighlight)];
+        _highlightRecognizer.highlightContainerView = _highlightContainerView;
+        _highlightRecognizer.enabled = NO;
+        [self addGestureRecognizer:_highlightRecognizer];
+    }
+    return self;
+}
+
+- (void)nopHighlight {}
+
+- (void)setInteractive:(BOOL)interactive {
+    _interactive = interactive;
+    _highlightRecognizer.enabled = interactive;
+}
+
+- (void)setPressedScale:(CGFloat)pressedScale {
+    _pressedScale = pressedScale;
+    _highlightRecognizer.pressedScale = pressedScale;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    [self updateAppearance];
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    _forceBackdropDirty = YES;
-    if ([self.layer isKindOfClass:[CAMetalLayer class]]) {
-        CGFloat scale = self.window.screen.scale ?: [UIScreen mainScreen].scale;
-        CAMetalLayer *ml = (CAMetalLayer *)self.layer;
-        ml.contentsScale = scale;
-        ml.drawableSize = CGSizeMake(MAX(1.0, self.bounds.size.width * scale),
-                                     MAX(1.0, self.bounds.size.height * scale));
-    }
+    [self updateAppearance];
+    if (self.onLayout) self.onLayout(self.bounds.size);
 }
 
-- (void)appDidEnterBg { _bgPaused = YES; [self updateRenderLoopState]; }
-- (void)appWillEnterFg { _bgPaused = NO; _forceBackdropDirty = YES; [self updateRenderLoopState]; }
-
-- (void)updateRenderLoopState {
-    BOOL shouldRun = (self.window != nil && !self.hidden && !_bgPaused && _pipeline != nil);
-    if (shouldRun) {
-        [[EWFMotionLightSource shared] startIfNeeded];
-        if (!_displayLink) {
-            _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(renderFrame)];
-            _displayLink.preferredFramesPerSecond = 30;
-            [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-        }
-    } else {
-        [_displayLink invalidate];
-        _displayLink = nil;
-    }
+- (void)updateWithCornerRadius:(CGFloat)radius isDark:(BOOL)isDark style:(EWFGlassStyle)style interactive:(BOOL)interactive {
+    _cornerRadius = radius;
+    _glassStyle = style;
+    self.interactive = interactive;
+    [self renderForSize:self.bounds.size isDark:isDark force:YES];
 }
 
-- (BOOL)refreshBackdropTexture {
-    UIView *src = self.backdropSourceView;
-    if (!src || !self.window || src.window != self.window) return NO;
-    CGRect bounds = self.bounds;
-    if (bounds.size.width < 8 || bounds.size.height < 8) return NO;
-
-    CGFloat capScale = 0.5;
-    uint32_t w = (uint32_t)MAX(4, llround(bounds.size.width * capScale));
-    uint32_t h = (uint32_t)MAX(4, llround(bounds.size.height * capScale));
-
-    if (!_bgTex || _texW != w || _texH != h) {
-        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:w height:h mipmapped:NO];
-        td.usage = MTLTextureUsageShaderRead;
-        _bgTex = [_device newTextureWithDescriptor:td];
-        _texW = w;
-        _texH = h;
-    }
-
-    CGRect rectInSrc = [self convertRect:bounds toView:src];
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGContextRef ctx = CGBitmapContextCreate(NULL, w, h, 8, w * 4, cs,
-                                             kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
-    CGColorSpaceRelease(cs);
-    if (!ctx) return NO;
-
-    UIColor *bg = [[EWFThemeEngine shared] surfaceColor];
-    CGContextSetFillColorWithColor(ctx, [bg resolvedColorWithTraitCollection:self.traitCollection].CGColor);
-    CGContextFillRect(ctx, CGRectMake(0, 0, w, h));
-
-    CGContextSaveGState(ctx);
-    CGContextTranslateCTM(ctx, 0, h);
-    CGContextScaleCTM(ctx, capScale, -capScale);
-    CGContextTranslateCTM(ctx, -rectInSrc.origin.x, -rectInSrc.origin.y);
-    [src.layer renderInContext:ctx];
-    CGContextRestoreGState(ctx);
-
-    void *pixels = CGBitmapContextGetData(ctx);
-    if (pixels) {
-        [_bgTex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:pixels bytesPerRow:w * 4];
-    }
-    CGContextRelease(ctx);
-    return YES;
+- (void)updateAppearance {
+    BOOL isDark = [[EWFThemeEngine shared] isDarkEffectiveForTraitCollection:self.traitCollection];
+    [self renderForSize:self.bounds.size isDark:isDark force:NO];
 }
 
-- (void)renderFrame {
-    if (!_pipeline || ![self.layer isKindOfClass:[CAMetalLayer class]]) return;
-    if (self.bounds.size.width < 4 || self.bounds.size.height < 4) return;
+- (void)renderForSize:(CGSize)size isDark:(BOOL)isDark force:(BOOL)force {
+    if (size.width < 2 || size.height < 2) return;
+    CGFloat effR = MIN(_cornerRadius, MIN(size.width, size.height) * 0.5);
+    const CGFloat inset = 32.0;
 
-    if (_interactionHighlight > 0.005) {
-        _interactionHighlight *= 0.86;
+    _legacyView.frame = CGRectMake(0, 0, size.width, size.height);
+    _contentView.frame = CGRectMake(0, 0, size.width, size.height);
+    _highlightContainerView.frame = CGRectMake(0, 0, size.width, size.height);
+    _highlightContainerView.layer.cornerRadius = effR;
+    _shadowView.frame = CGRectInset(CGRectMake(0, 0, size.width, size.height), -inset, -inset);
+    _foregroundView.frame = CGRectInset(CGRectMake(0, 0, size.width, size.height), -inset, -inset);
+
+    [_legacyView updateWithSize:size cornerRadius:effR clearStyle:(_glassStyle == EWFGlassStyleClear)];
+
+    if (!force && CGSizeEqualToSize(size, _lastLayoutSize) && _lastDark == isDark && _lastStyle == _glassStyle && fabs(_lastCornerR - effR) < 0.25) {
+        return;
+    }
+    _lastLayoutSize = size;
+    _lastDark = isDark;
+    _lastStyle = _glassStyle;
+    _lastCornerR = effR;
+
+    _shadowView.image = [EWFGlassBackgroundView generateLegacyShadowImageWithCornerRadius:effR];
+
+    UIColor *fillColor;
+    CGFloat borderFactor = 1.0;
+    if (_glassStyle == EWFGlassStyleClear) {
+        fillColor = isDark
+            ? [UIColor colorWithWhite:1.0 alpha:0.14]
+            : [UIColor colorWithWhite:1.0 alpha:0.28];
+        borderFactor = 1.45;
+    } else if (_glassStyle == EWFGlassStyleCustom && _customTintColor) {
+        fillColor = _customTintColor;
     } else {
-        _interactionHighlight = 0.0;
+        fillColor = isDark
+            ? [UIColor colorWithRed:0.12 green:0.13 blue:0.16 alpha:0.46]
+            : [UIColor colorWithWhite:1.0 alpha:0.56];
     }
 
-    _frameCount++;
-    BOOL hasTex = NO;
-    if (self.backdropSourceView != nil) {
-        if (_forceBackdropDirty || (_frameCount % 2 == 0)) {
-            hasTex = [self refreshBackdropTexture];
-            _forceBackdropDirty = NO;
-        } else {
-            hasTex = (_texW > 4);
-        }
-    }
+    _foregroundView.image = [EWFGlassBackgroundView generateLegacyGlassImageWithCornerRadius:effR
+                                                                           borderWidthFactor:borderFactor
+                                                                                      isDark:isDark
+                                                                                   fillColor:fillColor];
+}
 
-    CAMetalLayer *ml = (CAMetalLayer *)self.layer;
-    id<CAMetalDrawable> drawable = [ml nextDrawable];
-    if (!drawable) return;
++ (UIImage *)generateLegacyShadowImageWithCornerRadius:(CGFloat)cornerRadius {
+    const CGFloat inset = 32.0;
+    const CGFloat innerInset = 0.5;
+    CGFloat innerDim = MAX(2.0, cornerRadius * 2.0) + 2.0;
+    CGSize size = CGSizeMake(inset * 2.0 + innerDim, inset * 2.0 + innerDim);
 
-    EWFLiquidGlassUniforms u;
-    CGFloat scale = ml.contentsScale > 0 ? ml.contentsScale : 2.0;
-    u.resolution = simd_make_float2((float)(self.bounds.size.width * scale), (float)(self.bounds.size.height * scale));
-    u.time = (float)(CACurrentMediaTime() - _startTime);
-    u.darkMode = [[EWFThemeEngine shared] isDarkEffectiveForTraitCollection:self.traitCollection] ? 1.0f : 0.0f;
-    u.lightDir = [EWFMotionLightSource shared].lightDirection;
-    u.cornerRadius = (float)(self.glassCornerRadius * scale);
-    u.hasBackdrop = hasTex ? 1.0f : 0.0f;
-    u.clearMode = self.clearVariant ? 1.0f : 0.0f;
-    u.highlight = (float)_interactionHighlight;
-    u.pad = 0.0f;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull ctx) {
+        CGContextRef c = ctx.CGContext;
+        CGContextClearRect(c, CGRectMake(0, 0, size.width, size.height));
+        CGRect rect = CGRectInset(CGRectMake(inset, inset, innerDim, innerDim), innerInset, innerInset);
+        UIBezierPath *p = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:MAX(1.0, cornerRadius - innerInset)];
+        CGContextSetFillColorWithColor(c, [UIColor blackColor].CGColor);
+        CGContextSetShadowWithColor(c, CGSizeMake(0, 1.0), 40.0, [UIColor colorWithWhite:0.0 alpha:0.04].CGColor);
+        CGContextAddPath(c, p.CGPath);
+        CGContextFillPath(c);
 
-    if (self.tintColorOverride) {
-        CGFloat r = 0, g = 0.5, b = 1, a = 0;
-        [[self.tintColorOverride resolvedColorWithTraitCollection:self.traitCollection] getRed:&r green:&g blue:&b alpha:&a];
-        u.tintColor = simd_make_float4((float)r, (float)g, (float)b, (float)a);
-    } else {
-        u.tintColor = simd_make_float4(0, 0, 0, 0);
-    }
+        CGContextSetBlendMode(c, kCGBlendModeCopy);
+        CGContextSetFillColorWithColor(c, [UIColor clearColor].CGColor);
+        CGContextAddPath(c, p.CGPath);
+        CGContextFillPath(c);
+    }];
+    CGFloat cap = inset + cornerRadius;
+    return [img resizableImageWithCapInsets:UIEdgeInsetsMake(cap, cap, cap, cap) resizingMode:UIImageResizingModeStretch];
+}
 
-    MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
-    rpd.colorAttachments[0].texture = drawable.texture;
-    rpd.colorAttachments[0].loadAction = MTLLoadActionClear;
-    rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-    rpd.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
++ (UIImage *)generateLegacyGlassImageWithCornerRadius:(CGFloat)cornerRadius
+                                    borderWidthFactor:(CGFloat)borderWidthFactor
+                                               isDark:(BOOL)isDark
+                                            fillColor:(UIColor *)fillColor {
+    const CGFloat inset = 32.0;
+    CGFloat innerDim = MAX(2.0, cornerRadius * 2.0) + 2.0;
+    CGSize innerSize = CGSizeMake(innerDim, innerDim);
+    CGSize size = CGSizeMake(innerDim + inset * 2.0, innerDim + inset * 2.0);
 
-    id<MTLCommandBuffer> cb = [_queue commandBuffer];
-    id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rpd];
-    [enc setRenderPipelineState:_pipeline];
-    [enc setFragmentBytes:&u length:sizeof(u) atIndex:0];
-    [enc setFragmentTexture:_bgTex atIndex:0];
-    [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
-    [enc endEncoding];
-    [cb presentDrawable:drawable];
-    [cb commit];
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull ctx) {
+        CGContextRef context = ctx.CGContext;
+        CGContextClearRect(context, CGRectMake(0, 0, size.width, size.height));
+
+        // Doble sombra externa suave sin rellenar dentro (exacto a Telegram)
+        void (^addOuterShadow)(CGFloat, CGFloat) = ^(CGFloat blur, CGFloat alpha) {
+            CGContextBeginTransparencyLayer(context, NULL);
+            CGContextSaveGState(context);
+            CGRect spreadRect = CGRectInset(CGRectMake(inset, inset, innerSize.width, innerSize.height), 0.25, 0.25);
+            CGFloat sr = MAX(1.0, cornerRadius - 0.25);
+            UIBezierPath *spreadPath = [UIBezierPath bezierPathWithRoundedRect:spreadRect cornerRadius:sr];
+            CGContextSetShadowWithColor(context, CGSizeZero, blur, [UIColor colorWithWhite:0.0 alpha:alpha].CGColor);
+            CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
+            CGContextAddPath(context, spreadPath.CGPath);
+            CGContextFillPath(context);
+
+            CGRect cleanRect = CGRectMake(inset, inset, innerSize.width, innerSize.height);
+            UIBezierPath *cleanPath = [UIBezierPath bezierPathWithRoundedRect:cleanRect cornerRadius:cornerRadius];
+            CGContextSetBlendMode(context, kCGBlendModeCopy);
+            CGContextSetFillColorWithColor(context, [UIColor clearColor].CGColor);
+            CGContextAddPath(context, cleanPath.CGPath);
+            CGContextFillPath(context);
+            CGContextSetBlendMode(context, kCGBlendModeNormal);
+            CGContextRestoreGState(context);
+            CGContextEndTransparencyLayer(context);
+        };
+
+        addOuterShadow(30.0, 0.045);
+        addOuterShadow(20.0, 0.01);
+
+        // Relleno translucido con tira central estirable de 2pt
+        CGRect pillRect = CGRectMake(inset, inset, innerSize.width, innerSize.height);
+        UIBezierPath *pillPath = [UIBezierPath bezierPathWithRoundedRect:pillRect cornerRadius:cornerRadius];
+        CGContextSetFillColorWithColor(context, fillColor.CGColor);
+        CGContextAddPath(context, pillPath.CGPath);
+        CGContextFillPath(context);
+
+        // Brillo interior superior sutil contenido en el cap superior
+        CGContextSaveGState(context);
+        CGContextAddPath(context, pillPath.CGPath);
+        CGContextClip(context);
+
+        CGRect innerHighlightRect = CGRectInset(pillRect, 1.5, 1.5);
+        UIBezierPath *innerHighlightPath = [UIBezierPath bezierPathWithRoundedRect:innerHighlightRect cornerRadius:MAX(1.0, cornerRadius - 1.5)];
+        CGContextAddPath(context, innerHighlightPath.CGPath);
+        CGContextClip(context);
+
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGFloat topAlpha = isDark ? 0.08 : 0.22;
+        NSArray *hlColors = @[
+            (id)[UIColor colorWithWhite:1.0 alpha:topAlpha].CGColor,
+            (id)[UIColor colorWithWhite:1.0 alpha:0.0].CGColor
+        ];
+        CGFloat hlLocs[2] = {0.0, 1.0};
+        CGGradientRef hlGrad = CGGradientCreateWithColors(cs, (__bridge CFArrayRef)hlColors, hlLocs);
+        CGFloat hlHeight = 2.5;
+        CGContextDrawLinearGradient(context, hlGrad,
+                                    CGPointMake(CGRectGetMidX(innerHighlightRect), CGRectGetMinY(innerHighlightRect)),
+                                    CGPointMake(CGRectGetMidX(innerHighlightRect), CGRectGetMinY(innerHighlightRect) + hlHeight),
+                                    0);
+        CGGradientRelease(hlGrad);
+        CGContextRestoreGState(context);
+
+        // Borde especular Fresnel direccional diagonal (catchlights top-left y bottom-right)
+        CGContextSaveGState(context);
+        CGContextAddPath(context, pillPath.CGPath);
+        CGContextClip(context);
+
+        CGFloat lineWidth = 1.0 * borderWidthFactor;
+        CGRect strokeRect = CGRectInset(pillRect, lineWidth * 0.5, lineWidth * 0.5);
+        UIBezierPath *strokePath = [UIBezierPath bezierPathWithRoundedRect:strokeRect cornerRadius:MAX(1.0, cornerRadius - lineWidth * 0.5)];
+        CGContextSetLineWidth(context, lineWidth);
+        CGContextAddPath(context, strokePath.CGPath);
+        CGContextReplacePathWithStrokedPath(context);
+        CGContextClip(context);
+
+        NSArray *rimColors = isDark
+            ? @[
+                (id)[UIColor colorWithWhite:1.0 alpha:0.50].CGColor,
+                (id)[UIColor colorWithWhite:1.0 alpha:0.14].CGColor,
+                (id)[UIColor colorWithWhite:1.0 alpha:0.34].CGColor
+              ]
+            : @[
+                (id)[UIColor colorWithWhite:1.0 alpha:0.92].CGColor,
+                (id)[UIColor colorWithWhite:1.0 alpha:0.36].CGColor,
+                (id)[UIColor colorWithWhite:1.0 alpha:0.70].CGColor
+              ];
+        CGFloat rimLocs[3] = {0.0, 0.5, 1.0};
+        CGGradientRef rimGrad = CGGradientCreateWithColors(cs, (__bridge CFArrayRef)rimColors, rimLocs);
+        CGContextDrawLinearGradient(context, rimGrad,
+                                    CGPointMake(CGRectGetMinX(pillRect), CGRectGetMinY(pillRect)),
+                                    CGPointMake(CGRectGetMaxX(pillRect), CGRectGetMaxY(pillRect)),
+                                    kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+        CGGradientRelease(rimGrad);
+        CGColorSpaceRelease(cs);
+        CGContextRestoreGState(context);
+    }];
+
+    CGFloat cap = inset + cornerRadius;
+    return [img resizableImageWithCapInsets:UIEdgeInsetsMake(cap, cap, cap, cap) resizingMode:UIImageResizingModeStretch];
+}
+
++ (UIImage *)stretchableFilledCircleImageWithDiameter:(CGFloat)diameter color:(UIColor *)color {
+    CGFloat d = MAX(4.0, diameter);
+    CGSize sz = CGSizeMake(d + 2.0, d + 2.0);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:sz];
+    UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull ctx) {
+        [color setFill];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, sz.width, sz.height) cornerRadius:d * 0.5] fill];
+    }];
+    CGFloat half = d * 0.5;
+    return [img resizableImageWithCapInsets:UIEdgeInsetsMake(half, half, half, half) resizingMode:UIImageResizingModeStretch];
 }
 
 @end

@@ -5,6 +5,7 @@ import android.media.MediaScannerConnection;
 import android.os.Build;
 import android.os.Environment;
 import android.os.StatFs;
+import android.util.Base64;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -29,7 +30,6 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
@@ -1639,7 +1639,7 @@ public final class TransferServer {
             if (trimmed.length() >= 7 && trimmed.regionMatches(true, 0, "Basic ", 0, 6)) {
                 try {
                     String decoded = new String(
-                            Base64.getDecoder().decode(trimmed.substring(6).trim()),
+                            Base64.decode(trimmed.substring(6).trim(), Base64.DEFAULT),
                             StandardCharsets.UTF_8);
                     return (authUser + ":" + authPass).equals(decoded);
                 } catch (IllegalArgumentException ignored) {

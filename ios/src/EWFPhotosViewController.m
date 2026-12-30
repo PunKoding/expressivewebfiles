@@ -1,6 +1,7 @@
 #import "EWFPhotosViewController.h"
 #import "EWFPhotoBridge.h"
 #import "EWFThemeEngine.h"
+#import "EWFRaytracedGlassView.h"
 #import "EWFFileOps.h"
 #import "EWFZipper.h"
 #import "EWFStats.h"
@@ -255,10 +256,23 @@
 }
 
 - (void)setupChrome {
+    BOOL isGlass = [[EWFThemeEngine shared] isLiquidGlass];
     _topBar = [UIView new];
-    _topBar.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.72];
+    _topBar.backgroundColor = isGlass ? [UIColor clearColor] : [UIColor colorWithWhite:0.05 alpha:0.72];
     _topBar.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_topBar];
+    if (isGlass) {
+        EWFGlassBackgroundView *tg = [EWFGlassBackgroundView new];
+        tg.translatesAutoresizingMaskIntoConstraints = NO;
+        [tg updateWithCornerRadius:0 isDark:YES style:EWFGlassStyleClear interactive:NO];
+        [_topBar addSubview:tg];
+        [NSLayoutConstraint activateConstraints:@[
+            [tg.topAnchor constraintEqualToAnchor:_topBar.topAnchor],
+            [tg.leadingAnchor constraintEqualToAnchor:_topBar.leadingAnchor],
+            [tg.trailingAnchor constraintEqualToAnchor:_topBar.trailingAnchor],
+            [tg.bottomAnchor constraintEqualToAnchor:_topBar.bottomAnchor]
+        ]];
+    }
 
     UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     [closeBtn setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
@@ -284,9 +298,21 @@
     [_topBar addSubview:tStack];
 
     _bottomBar = [UIView new];
-    _bottomBar.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.78];
+    _bottomBar.backgroundColor = isGlass ? [UIColor clearColor] : [UIColor colorWithWhite:0.05 alpha:0.78];
     _bottomBar.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_bottomBar];
+    if (isGlass) {
+        EWFGlassBackgroundView *bg = [EWFGlassBackgroundView new];
+        bg.translatesAutoresizingMaskIntoConstraints = NO;
+        [bg updateWithCornerRadius:24.0 isDark:YES style:EWFGlassStyleClear interactive:YES];
+        [_bottomBar addSubview:bg];
+        [NSLayoutConstraint activateConstraints:@[
+            [bg.topAnchor constraintEqualToAnchor:_bottomBar.topAnchor constant:2],
+            [bg.leadingAnchor constraintEqualToAnchor:_bottomBar.leadingAnchor constant:12],
+            [bg.trailingAnchor constraintEqualToAnchor:_bottomBar.trailingAnchor constant:-12],
+            [bg.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-4]
+        ]];
+    }
 
     UIButton *shareBtn = [self barIcon:@"square.and.arrow.up" action:@selector(shareTapped)];
     _favBtn = [self barIcon:@"heart" action:@selector(favTapped)];
@@ -665,7 +691,7 @@
 
         [_batchBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [_batchBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [_batchBar.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [_batchBar.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
         [_batchBar.heightAnchor constraintEqualToConstant:50],
         [bs.topAnchor constraintEqualToAnchor:_batchBar.topAnchor],
         [bs.leadingAnchor constraintEqualToAnchor:_batchBar.leadingAnchor],

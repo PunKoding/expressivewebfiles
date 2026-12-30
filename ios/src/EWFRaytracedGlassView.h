@@ -1,33 +1,60 @@
 #import <UIKit/UIKit.h>
-#import <simd/simd.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface EWFMotionLightSource : NSObject
-+ (instancetype)shared;
-@property (nonatomic, assign, readonly) simd_float3 lightDirection;
-- (void)startIfNeeded;
-- (void)stop;
+typedef NS_ENUM(NSInteger, EWFGlassStyle) {
+    EWFGlassStylePanel = 0, // Regular frosted glass (colorMatrix + gaussianBlur 2.0 + 0.70 light / 0.11@0.85 dark fill)
+    EWFGlassStyleClear,     // Transparent clear glass (gaussianBlur + double specular rim)
+    EWFGlassStyleCustom     // Tinted glass
+};
+
+FOUNDATION_EXPORT CALayer *_Nullable EWFCreateBackdropLayer(void);
+FOUNDATION_EXPORT NSObject *_Nullable EWFMakeCAFilter(NSString *name);
+FOUNDATION_EXPORT NSValue *EWFCAColorMatrixValue(const float *matrix);
+
+/**
+ * Replica exacta de `TouchEffect` + `GlassHighlightGestureRecognizer` (Telegram-iOS).
+ * Proporciona fisica elastica CASpringAnimation en `sublayerTransform` (inflado al tocar +
+ * estiramiento direccional al arrastrar) y brillo especular radial de 300pt bajo el dedo.
+ */
+@interface EWFGlassHighlightGestureRecognizer : UIGestureRecognizer <UIGestureRecognizerDelegate>
+@property (nonatomic, weak, nullable) UIView *highlightContainerView;
+@property (nonatomic, weak, nullable) UIView *touchEffectView;
+@property (nonatomic, assign) CGFloat pressedScale; // <= 0 usa escala adaptativa (+20pt)
 @end
 
 /**
- * Implementa Apple Liquid Glass sobre Metal:
- * - Trazado de rayos sobre menisco 3D con perfil SDF redondeado y concentricidad.
- * - Refracción óptica real (lensing + dispersión cromática Snell RGB) muestreando el
- *   contenido subyacente (`backdropSourceView`).
- * - Variantes Apple HIG: Regular (blur óptico + adaptación claro/oscuro) y Clear.
- * - Respuesta especular dinámica ligada a CoreMotion y realce interactivo al pulsar.
+ * Replica exacta de `LegacyGlassView` (Telegram-iOS):
+ * usa `CABackdropLayer` + `CAFilter` (`colorMatrix` + `gaussianBlur`) a 60 FPS GPU.
  */
-@interface EWFRaytracedGlassView : UIView
+@interface EWFLegacyGlassView : UIView
+- (void)updateWithSize:(CGSize)size cornerRadius:(CGFloat)cornerRadius clearStyle:(BOOL)clearStyle;
+@end
 
-@property (nonatomic, weak, nullable) UIView *backdropSourceView;
-@property (nonatomic, assign) CGFloat glassCornerRadius;
-@property (nonatomic, assign) BOOL clearVariant;
-@property (nonatomic, strong, nullable) UIColor *tintColorOverride;
-@property (nonatomic, assign) CGFloat interactionHighlight; // 0.0 .. 1.0
+/**
+ * Replica exacta de `GlassBackgroundView` (Telegram-iOS):
+ * sombra externa estirada + EWFLegacyGlassView (CABackdropLayer) + foreground especular
+ * diagonal asimetrico + TouchEffect interactivo + upgrade dinamico a UIGlassEffect en iOS 26+.
+ */
+@interface EWFGlassBackgroundView : UIView
 
-- (void)pulseInteractionHighlight;
-- (void)invalidateBackdropNow;
+@property (nonatomic, strong, readonly) UIView *contentView;
+@property (nonatomic, assign) EWFGlassStyle glassStyle;
+@property (nonatomic, strong, nullable) UIColor *customTintColor;
+@property (nonatomic, assign) CGFloat cornerRadius;
+@property (nonatomic, assign) BOOL interactive;
+@property (nonatomic, assign) CGFloat pressedScale;
+@property (nonatomic, copy, nullable) void (^onLayout)(CGSize size);
+
+- (void)updateAppearance;
+- (void)updateWithCornerRadius:(CGFloat)radius isDark:(BOOL)isDark style:(EWFGlassStyle)style interactive:(BOOL)interactive;
+
++ (UIImage *)generateLegacyShadowImageWithCornerRadius:(CGFloat)cornerRadius;
++ (UIImage *)generateLegacyGlassImageWithCornerRadius:(CGFloat)cornerRadius
+                                    borderWidthFactor:(CGFloat)borderWidthFactor
+                                               isDark:(BOOL)isDark
+                                            fillColor:(UIColor *)fillColor;
++ (UIImage *)stretchableFilledCircleImageWithDiameter:(CGFloat)diameter color:(UIColor *)color;
 
 @end
 

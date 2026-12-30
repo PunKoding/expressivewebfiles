@@ -419,6 +419,14 @@ public final class TransferService extends Service {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private Notification.Builder newNotificationBuilder(String channelId) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return new Notification.Builder(this, channelId);
+        }
+        return new Notification.Builder(this);
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -467,7 +475,7 @@ public final class TransferService extends Service {
                 openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 PendingIntent openPi = PendingIntent.getActivity(
                         this, 3, openIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-                Notification doneNotif = new Notification.Builder(this, FILE_OP_CHANNEL_ID)
+                Notification doneNotif = newNotificationBuilder(FILE_OP_CHANNEL_ID)
                         .setContentTitle("Operación completada")
                         .setContentText(done)
                         .setSmallIcon(android.R.drawable.stat_sys_download_done)
@@ -534,7 +542,7 @@ public final class TransferService extends Service {
                 : progressLine;
         String chipText = shortPrefix + (indeterminate ? (op.itemsDone.get() + "") : (clampedPct + "%"));
 
-        Notification.Builder b = new Notification.Builder(this, FILE_OP_CHANNEL_ID)
+        Notification.Builder b = newNotificationBuilder(FILE_OP_CHANNEL_ID)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setSubText(subText)
@@ -669,7 +677,7 @@ public final class TransferService extends Service {
             chipText = "Activo";
         }
 
-        Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
+        Notification.Builder b = newNotificationBuilder(CHANNEL_ID)
                 .setContentTitle(I18n.tr(title))
                 .setContentText(I18n.tr(text))
                 .setSubText(I18n.tr(subText))

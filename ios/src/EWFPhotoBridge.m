@@ -480,51 +480,204 @@ NSString *const EWFPhotosRootPrefix = @"@photos";
 
 - (NSDictionary<NSString *, id> *)analyzePhotosStorage {
     if (![self isAuthorized]) {
-        return @{@"total": @0, @"categories": @{}, @"children": @[], @"topFiles": @[]};
+        return @{@"total": @0, @"categories": @{}, @"children": @[], @"albums": @[], @"topFiles": @[]};
     }
+
+    [self buildAlbums];
+    __block NSMutableDictionary<NSString *, NSString *> *idToFolder = [NSMutableDictionary dictionary];
+    dispatch_sync(_cacheQueue, ^{
+        [self->_albumFolderToId enumerateKeysAndObjectsUsingBlock:^(NSString *folder, NSString *colId, BOOL *stop) {
+            if (!idToFolder[colId]) idToFolder[colId] = folder;
+        }];
+    });
+
     NSString *recentsName = [EWFPhotoBridge sanitizeName:[EWFI18n tr:@"photos_all"]];
     NSString *recentsPath = [NSString stringWithFormat:@"@photos/%@", recentsName];
-    NSArray<NSDictionary<NSString *, id> *> *all = [self listEntriesAtVirtualPath:recentsPath];
+
+    PHFetchOptions *allOpts = [PHFetchOptions new];
+    allOpts.sortDescriptors = @[[NSSortDescriptor sortDescriptorWithKey:@"creationDate" ascending:NO]];
+    PHFetchResult<PHAsset *> *allAssets = [PHAsset fetchAssetsWithOptions:allOpts];
 
     uint64_t total = 0;
     uint64_t imagesBytes = 0;
     uint64_t videosBytes = 0;
-    NSMutableDictionary<NSString *, NSNumber *> *byYear = [NSMutableDictionary dictionary];
-    NSMutableArray<NSDictionary *> *sorted = [all mutableCopy];
+    NSMutableDictionary<NSString *, NSDictionary<NSString *, id> *> *metaById = [NSMutableDictionary dictionaryWithCapacity:allAssets.count];
+    NSMutableArray<NSDictionary<NSString *, id> *> *allList = [NSMutableArray arrayWithCapacity:allAssets.count];
+    NSMutableDictionary<NSString *, NSString *> *pathMap = [NSMutableDictionary dictionary];
 
-    NSDateFormatter *df = [NSDateFormatter new];
-    df.dateFormat = @"yyyy";
+    for (PHAsset *asset in allAssets) {
+        NSString *aid = asset.localIdentifier ?: @"";
+        if (!aid.length) continue;
+        uint64_t sz = [self assetFileSize:asset];
+        NSString *fname = [self primaryFilenameForAsset:asset];
+        int64_t mtime = asset.creationDate ? (int64_t)([asset.creationDate timeIntervalSince1970] * 1000.0) : 0;
+        NSString *mtype = (asset.mediaType == PHAssetMediaTypeVideo) ? @"video" : @"image";
 
-    for (NSDictionary *item in all) {
-        uint64_t sz = [item[@"size"] unsignedLongLongValue];
         total += sz;
-        if ([item[@"mediaType"] isEqualToString:@"video"]) {
-            videosBytes += sz;
-        } else {
-            imagesBytes += sz;
-        }
-        int64_t ms = [item[@"mtime"] longLongValue];
-        NSString *yr = ms > 0 ? [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:(ms / 1000.0)]] : @"Otro";
-        byYear[yr] = @([byYear[yr] unsignedLongLongValue] + sz);
-    }
+        if (asset.mediaType == PHAssetMediaTypeVideo) videosBytes += sz;
+        else imagesBytes += sz;
 
-    [sorted sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-        return [b[@"size"] compare:a[@"size"]];
-    }];
-    NSArray *topFiles = [sorted subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)25, sorted.count))];
+        NSDictionary *meta = @{
+            @"assetId": aid,
+            @"baseName": fname,
+            @"size": @(sz),
+            @"mtime": @(mtime),
+            @"ext": fname.pathExtension.lowercaseString ?: @"",
+            @"mediaType": mtype
+        };
+        metaById[aid] = meta;
 
-    NSMutableArray *children = [NSMutableArray array];
-    NSArray *years = [[byYear allKeys] sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
-        return [b compare:a];
-    }];
-    for (NSString *yr in years) {
-        [children addObject:@{
-            @"name": yr,
-            @"path": recentsPath,
-            @"size": byYear[yr],
-            @"children": @[]
+        NSString *defaultVPath = [NSString stringWithFormat:@"%@/%@", recentsPath, fname];
+        pathMap[defaultVPath] = aid;
+        [allList addObject:@{
+            @"name": fname,
+            @"path": defaultVPath,
+            @"isDir": @NO,
+            @"size": @(sz),
+            @"mtime": @(mtime),
+            @"ext": fname.pathExtension.lowercaseString ?: @"",
+            @"isPhotos": @YES,
+            @"mediaType": mtype,
+            @"assetId": aid
         }];
     }
+
+    NSMutableArray<NSDictionary<NSString *, id> *> *sortedAll = [allList mutableCopy];
+    [sortedAll sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [b[@"size"] compare:a[@"size"]];
+    }];
+    NSArray *topFiles = [sortedAll subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)25, sortedAll.count))];
+
+    NSMutableSet<NSString *> *assignedIds = [NSMutableSet set];
+    NSMutableArray<NSDictionary<NSString *, id> *> *albumNodes = [NSMutableArray array];
+
+    NSDictionary<NSString *, id> * _Nullable (^buildBucket)(NSString *, NSString *, PHFetchResult<PHAsset *> *, BOOL) =
+    ^NSDictionary<NSString *, id> * _Nullable (NSString *albumTitle, NSString *folderName, PHFetchResult<PHAsset *> *assets, BOOL onlyUnassigned) {
+        NSMutableArray<NSDictionary<NSString *, id> *> *albumItems = [NSMutableArray array];
+        NSMutableSet<NSString *> *usedNames = [NSMutableSet set];
+        uint64_t albumSize = 0;
+
+        for (PHAsset *asset in assets) {
+            NSString *aid = asset.localIdentifier ?: @"";
+            if (!aid.length) continue;
+            if (onlyUnassigned && [assignedIds containsObject:aid]) continue;
+            NSDictionary *meta = metaById[aid];
+            if (!meta) continue;
+
+            NSString *baseName = meta[@"baseName"];
+            NSString *name = baseName;
+            if ([usedNames containsObject:name]) {
+                NSString *ext = baseName.pathExtension;
+                NSString *stem = baseName.stringByDeletingPathExtension;
+                NSString *shortId = [[aid componentsSeparatedByString:@"/"].firstObject substringToIndex:MIN((NSUInteger)4, aid.length)];
+                name = ext.length ? [NSString stringWithFormat:@"%@_%@.%@", stem, shortId, ext] : [NSString stringWithFormat:@"%@_%@", stem, shortId];
+                int c = 2;
+                while ([usedNames containsObject:name]) {
+                    name = ext.length ? [NSString stringWithFormat:@"%@_%@_%d.%@", stem, shortId, c++, ext] : [NSString stringWithFormat:@"%@_%@_%d", stem, shortId, c++];
+                }
+            }
+            [usedNames addObject:name];
+
+            NSString *vpath = [NSString stringWithFormat:@"@photos/%@/%@", folderName, name];
+            pathMap[vpath] = aid;
+            uint64_t sz = [meta[@"size"] unsignedLongLongValue];
+            albumSize += sz;
+            [assignedIds addObject:aid];
+
+            [albumItems addObject:@{
+                @"name": baseName,
+                @"path": vpath,
+                @"isDir": @NO,
+                @"size": @(sz),
+                @"mtime": meta[@"mtime"],
+                @"ext": meta[@"ext"],
+                @"isPhotos": @YES,
+                @"mediaType": meta[@"mediaType"],
+                @"assetId": aid
+            }];
+        }
+
+        if (albumItems.count == 0) return nil;
+        [albumItems sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+            return [b[@"size"] compare:a[@"size"]];
+        }];
+        NSArray *topChildren = [albumItems subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)25, albumItems.count))];
+        return @{
+            @"name": albumTitle,
+            @"path": [NSString stringWithFormat:@"@photos/%@", folderName],
+            @"size": @(albumSize),
+            @"count": @(albumItems.count),
+            @"isAlbum": @YES,
+            @"children": topChildren,
+            @"items": albumItems
+        };
+    };
+
+    // 1. Todos los albumes de usuario
+    PHFetchResult<PHAssetCollection *> *userAlbums = [PHAssetCollection fetchAssetCollectionsWithType:PHAssetCollectionTypeAlbum
+                                                                                              subtype:PHAssetCollectionSubtypeAny
+                                                                                              options:nil];
+    for (PHAssetCollection *col in userAlbums) {
+        PHFetchResult<PHAsset *> *assets = [PHAsset fetchAssetsInAssetCollection:col options:nil];
+        if (assets.count == 0) continue;
+        NSString *title = col.localizedTitle.length ? col.localizedTitle : @"Álbum";
+        NSString *folder = idToFolder[col.localIdentifier] ?: recentsName;
+        NSDictionary *bucket = buildBucket(title, folder, assets, NO);
+        if (bucket) [albumNodes addObject:bucket];
+    }
+
+    // 2. Smart Albums para elementos restantes sin album propio
+    NSArray<NSNumber *> *smartSubtypes = @[
+        @(PHAssetCollectionSubtypeSmartAlbumScreenshots),
+        @(PHAssetCollectionSubtypeSmartAlbumVideos),
+        @(PHAssetCollectionSubtypeSmartAlbumFavorites),
+        @(PHAssetCollectionSubtypeSmartAlbumSelfPortraits),
+        @(PHAssetCollectionSubtypeSmartAlbumPanoramas)
+    ];
+    for (NSNumber *sub in smartSubtypes) {
+        PHFetchResult<PHAssetCollection *> *cols = [PHAssetCollection fetchAssetCollectionsWithType:PHAssetCollectionTypeSmartAlbum
+                                                                                          subtype:sub.integerValue
+                                                                                          options:nil];
+        for (PHAssetCollection *col in cols) {
+            PHFetchResult<PHAsset *> *assets = [PHAsset fetchAssetsInAssetCollection:col options:nil];
+            if (assets.count == 0) continue;
+            NSString *title = col.localizedTitle.length ? col.localizedTitle : @"Álbum";
+            NSString *folder = idToFolder[col.localIdentifier] ?: recentsName;
+            NSDictionary *bucket = buildBucket(title, folder, assets, YES);
+            if (bucket) [albumNodes addObject:bucket];
+        }
+    }
+
+    // 3. Fotos restantes sin album ("Recientes (Sin álbum)")
+    NSMutableArray<NSDictionary<NSString *, id> *> *unassignedItems = [NSMutableArray array];
+    uint64_t unassignedSize = 0;
+    for (NSDictionary *item in sortedAll) {
+        NSString *aid = item[@"assetId"];
+        if (aid.length && ![assignedIds containsObject:aid]) {
+            [unassignedItems addObject:item];
+            unassignedSize += [item[@"size"] unsignedLongLongValue];
+        }
+    }
+    if (unassignedItems.count > 0) {
+        NSArray *topUnassigned = [unassignedItems subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)25, unassignedItems.count))];
+        [albumNodes addObject:@{
+            @"name": @"Recientes (Sin álbum)",
+            @"path": recentsPath,
+            @"size": @(unassignedSize),
+            @"count": @(unassignedItems.count),
+            @"isAlbum": @YES,
+            @"children": topUnassigned,
+            @"items": unassignedItems
+        }];
+    }
+
+    [albumNodes sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [b[@"size"] compare:a[@"size"]];
+    }];
+
+    dispatch_sync(_cacheQueue, ^{
+        [self->_pathToAssetId addEntriesFromDictionary:pathMap];
+    });
 
     return @{
         @"total": @(total),
@@ -532,7 +685,8 @@ NSString *const EWFPhotosRootPrefix = @"@photos";
             @"photos": @(imagesBytes),
             @"videos": @(videosBytes)
         },
-        @"children": children,
+        @"children": albumNodes,
+        @"albums": albumNodes,
         @"topFiles": topFiles
     };
 }

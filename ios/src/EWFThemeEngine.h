@@ -4,6 +4,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSNotificationName const EWFThemeDidChangeNotification;
 
+/**
+ * Boton con auto-clamp de radio circular/continuo en cada layoutSubviews para evitar esquinas afiladas.
+ */
+@interface EWFPillButton : UIButton
+@property (nonatomic, assign) CGFloat desiredCornerRadius;
+@property (nonatomic, assign) BOOL capsuleCorners;
+- (void)setPillHorizontalPadding:(CGFloat)horizontalPadding;
+@end
+
 typedef NS_ENUM(NSInteger, EWFSkinId) {
     EWFSkinAuto = 0,
     EWFSkinLiquidGlass,

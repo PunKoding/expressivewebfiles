@@ -782,7 +782,11 @@ final class OsSkinRenderer {
         labelView.setText(label);
         labelView.setGravity(Gravity.CENTER);
         labelView.setSingleLine(true);
-        labelView.setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, TypedValue.COMPLEX_UNIT_SP);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            labelView.setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, TypedValue.COMPLEX_UNIT_SP);
+        } else {
+            labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        }
         labelView.setPadding(dp(ctx, 2), 0, dp(ctx, 2), 0);
         labelView.setTextColor(theme.onSurfaceVariant);
         labelView.setTypeface(skin.bodyMediumTypeface());

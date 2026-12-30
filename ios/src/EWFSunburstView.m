@@ -48,6 +48,27 @@
                   children:prev[@"children"]
                centerTitle:prev[@"title"]];
     if (self.onDrillLevelChanged) self.onDrillLevelChanged();
+    if (self.onDrillNode) {
+        id n = prev[@"node"];
+        self.onDrillNode([n isKindOfClass:[NSDictionary class]] ? (NSDictionary *)n : nil);
+    }
+}
+
+- (void)drillIntoNode:(NSDictionary<NSString *, id> *)node {
+    if (!node) return;
+    NSArray *children = node[@"children"];
+    if (children.count == 0) return;
+    uint64_t sz = [node[@"size"] unsignedLongLongValue];
+    NSString *title = node[@"name"] ?: @"";
+    [_historyStack addObject:@{
+        @"total": @(sz),
+        @"children": children,
+        @"title": title,
+        @"node": node
+    }];
+    [self renderLevelTotal:sz children:children centerTitle:title];
+    if (self.onDrillLevelChanged) self.onDrillLevelChanged();
+    if (self.onDrillNode) self.onDrillNode(node);
 }
 
 - (void)updateWithTotal:(uint64_t)total children:(NSArray<NSDictionary<NSString *, id> *> *)children centerTitle:(NSString *)title {
@@ -173,11 +194,7 @@
         if (r >= arc.innerR && r <= arc.outerR && a >= arc.startAngle && a <= arc.endAngle) {
             NSArray *children = arc.node[@"children"];
             if (children.count > 0) {
-                uint64_t sz = [arc.node[@"size"] unsignedLongLongValue];
-                NSString *title = arc.node[@"name"] ?: @"";
-                [_historyStack addObject:@{@"total": @(sz), @"children": children, @"title": title}];
-                [self renderLevelTotal:sz children:children centerTitle:title];
-                if (self.onDrillLevelChanged) self.onDrillLevelChanged();
+                [self drillIntoNode:arc.node];
             } else if (self.onSelectSegment) {
                 self.onSelectSegment(arc.node);
             }

@@ -4722,7 +4722,9 @@ public final class MainActivity extends Activity {
         val.setTextColor(onContainer);
         val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         val.setSingleLine(true);
-        val.setAutoSizeTextTypeUniformWithConfiguration(14, 24, 1, TypedValue.COMPLEX_UNIT_SP);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val.setAutoSizeTextTypeUniformWithConfiguration(14, 24, 1, TypedValue.COMPLEX_UNIT_SP);
+        }
         val.setTypeface(Typeface.DEFAULT_BOLD);
         val.setLetterSpacing(-0.02f);
         val.setFontFeatureSettings("tnum");

@@ -18,7 +18,7 @@ static NSString *const kActPhotos = @"EWF_ACT_OPEN_PHOTOS";
 
 @interface EWFLiveActivityPillView ()
 @property (nonatomic, assign) BOOL expanded;
-@property (nonatomic, strong) EWFRaytracedGlassView *glassBg;
+@property (nonatomic, strong) EWFGlassBackgroundView *glassBg;
 @property (nonatomic, strong) UIView *dotView;
 @property (nonatomic, strong) UILabel *compactLabel;
 @property (nonatomic, strong) UILabel *urlLabel;
@@ -36,12 +36,15 @@ static NSString *const kActPhotos = @"EWF_ACT_OPEN_PHOTOS";
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        self.clipsToBounds = YES;
-        self.layer.cornerRadius = 16;
+        self.clipsToBounds = NO;
+        self.layer.cornerCurve = kCACornerCurveCircular;
+        self.layer.cornerRadius = 14.0;
         self.translatesAutoresizingMaskIntoConstraints = NO;
 
-        _glassBg = [EWFRaytracedGlassView new];
-        _glassBg.glassCornerRadius = 16.0;
+        _glassBg = [EWFGlassBackgroundView new];
+        _glassBg.glassStyle = EWFGlassStylePanel;
+        _glassBg.cornerRadius = 14.0;
+        _glassBg.interactive = YES;
         _glassBg.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_glassBg];
         [NSLayoutConstraint activateConstraints:@[
@@ -92,8 +95,8 @@ static NSString *const kActPhotos = @"EWF_ACT_OPEN_PHOTOS";
         _expandedStack.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_expandedStack];
 
-        _widthConstraint = [self.widthAnchor constraintEqualToConstant:184];
-        _heightConstraint = [self.heightAnchor constraintEqualToConstant:30];
+        _widthConstraint = [self.widthAnchor constraintEqualToConstant:172];
+        _heightConstraint = [self.heightAnchor constraintEqualToConstant:28];
         [NSLayoutConstraint activateConstraints:@[
             _widthConstraint, _heightConstraint,
             [_dotView.widthAnchor constraintEqualToConstant:8],
@@ -114,20 +117,28 @@ static NSString *const kActPhotos = @"EWF_ACT_OPEN_PHOTOS";
     return self;
 }
 
-- (void)setGlassBackdropSource:(UIView *)glassBackdropSource {
-    _glassBackdropSource = glassBackdropSource;
-    _glassBg.backdropSourceView = glassBackdropSource;
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat h = self.bounds.size.height;
+    if (h > 2.0) {
+        CGFloat r = _expanded ? MIN(22.0, h * 0.5) : (h * 0.5);
+        self.layer.cornerCurve = _expanded ? kCACornerCurveContinuous : kCACornerCurveCircular;
+        self.layer.cornerRadius = r;
+        _glassBg.cornerRadius = r;
+        [_glassBg setNeedsLayout];
+    }
 }
 
 - (void)toggleExpand {
-    [_glassBg pulseInteractionHighlight];
     _expanded = !_expanded;
     _expandedStack.hidden = !_expanded;
-    _widthConstraint.constant = _expanded ? 290.0 : 184.0;
-    _heightConstraint.constant = _expanded ? 124.0 : 30.0;
-    CGFloat r = _expanded ? 24.0 : 15.0;
+    _widthConstraint.constant = _expanded ? 286.0 : 172.0;
+    _heightConstraint.constant = _expanded ? 122.0 : 28.0;
+    CGFloat r = _expanded ? 22.0 : 14.0;
+    self.layer.cornerCurve = _expanded ? kCACornerCurveContinuous : kCACornerCurveCircular;
     self.layer.cornerRadius = r;
-    _glassBg.glassCornerRadius = r;
+    _glassBg.cornerRadius = r;
+    [_glassBg updateAppearance];
     [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.78 initialSpringVelocity:0.6 options:0 animations:^{
         [self.superview layoutIfNeeded];
     } completion:nil];
@@ -139,6 +150,13 @@ static NSString *const kActPhotos = @"EWF_ACT_OPEN_PHOTOS";
     BOOL on = s.serverRunning;
     BOOL isGlass = [t isLiquidGlass];
     _glassBg.hidden = !isGlass;
+    self.clipsToBounds = !isGlass;
+    if (isGlass) {
+        [_glassBg updateWithCornerRadius:(self.expanded ? 22.0 : 14.0)
+                                  isDark:[t isDarkEffectiveForTraitCollection:self.traitCollection]
+                                   style:EWFGlassStylePanel
+                             interactive:YES];
+    }
 
     if ([t isSkeuomorphicIOS6]) {
         self.backgroundColor = [UIColor colorWithRed:0.12 green:0.13 blue:0.15 alpha:0.96];

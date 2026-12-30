@@ -69,10 +69,38 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
-ANDROID_SDK="${ANDROID_SDK:-$HOME/Library/Android/sdk}"
+if [ -z "${JAVA_HOME:-}" ]; then
+  if [ -d "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home" ]; then
+    export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
+  elif [ -d "/usr/lib/jvm/java-17-openjdk" ]; then
+    export JAVA_HOME="/usr/lib/jvm/java-17-openjdk"
+  elif [ -d "/usr/lib/jvm/default" ]; then
+    export JAVA_HOME="/usr/lib/jvm/default"
+  elif command -v javac >/dev/null 2>&1; then
+    export JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+  fi
+fi
+
+if [ -z "${ANDROID_SDK:-}" ]; then
+  if [ -d "$HOME/Library/Android/sdk" ]; then
+    ANDROID_SDK="$HOME/Library/Android/sdk"
+  elif [ -d "$HOME/Android/Sdk" ]; then
+    ANDROID_SDK="$HOME/Android/Sdk"
+  else
+    ANDROID_SDK="$HOME/Library/Android/sdk"
+  fi
+fi
+
 BUILD_TOOLS="$ANDROID_SDK/build-tools/35.0.0"
-PLATFORM="$ANDROID_SDK/platforms/android-35/android.jar"
+if [ -f "$ANDROID_SDK/platforms/android-35/android.jar" ]; then
+  PLATFORM="$ANDROID_SDK/platforms/android-35/android.jar"
+elif [ -f "$ANDROID_SDK/platforms/android-36/android.jar" ]; then
+  PLATFORM="$ANDROID_SDK/platforms/android-36/android.jar"
+else
+  PLATFORM="$ANDROID_SDK/platforms/android-35/android.jar"
+fi
+
+ADB_BIN="${ADB_BIN:-$(command -v adb 2>/dev/null || echo "$ANDROID_SDK/platform-tools/adb")}"
 
 AAPT2="$BUILD_TOOLS/aapt2"
 D8="$BUILD_TOOLS/d8"
@@ -176,13 +204,21 @@ find app/src/main/java "$BUILD_DIR/gen" -name '*.java' > "$BUILD_DIR/sources.txt
 echo "[3/6] Dexing bytecode with d8..."
 find "$BUILD_DIR/obj" -name '*.class' > "$BUILD_DIR/classes.txt"
 "$D8" \
-  --min-api 26 \
+  --min-api 25 \
   --lib "$PLATFORM" \
   --output "$BUILD_DIR/apk" \
   $(cat "$BUILD_DIR/classes.txt")
 
 echo "[4/6] Packaging and aligning APK..."
-zip -j -u "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/apk/classes.dex"
+if command -v zip >/dev/null 2>&1; then
+  zip -j -u "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/apk/classes.dex"
+else
+  python3 -c '
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "a", compression=zipfile.ZIP_DEFLATED) as zf:
+    zf.write(sys.argv[2], "classes.dex")
+' "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/apk/classes.dex"
+fi
 "$ZIPALIGN" -f -p 4 "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/aligned.apk"
 
 KEYSTORE="$ROOT_DIR/debug.keystore"
@@ -240,15 +276,15 @@ fi
 echo "[6/6] Checking ADB device for installation..."
 if [ "$DO_INSTALL" = "0" ]; then
   echo "Instalación por ADB omitida; APK listo en $BUILD_DIR/fotospixel.apk"
-elif adb get-state >/dev/null 2>&1; then
-  adb install -r "$BUILD_DIR/fotospixel.apk"
-  adb shell appops set com.fotospixel.transfer MANAGE_EXTERNAL_STORAGE allow || true
-  adb shell appops set com.fotospixel.transfer POST_PROMOTED_NOTIFICATIONS allow || true
-  adb shell pm grant com.fotospixel.transfer android.permission.READ_EXTERNAL_STORAGE || true
-  adb shell pm grant com.fotospixel.transfer android.permission.WRITE_EXTERNAL_STORAGE || true
-  adb shell pm grant com.fotospixel.transfer android.permission.POST_NOTIFICATIONS || true
-  adb shell dumpsys deviceidle whitelist +com.fotospixel.transfer || true
-  adb shell am start -n com.fotospixel.transfer/.MainActivity
+elif "$ADB_BIN" get-state >/dev/null 2>&1; then
+  "$ADB_BIN" install -r "$BUILD_DIR/fotospixel.apk"
+  "$ADB_BIN" shell appops set com.fotospixel.transfer MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true
+  "$ADB_BIN" shell appops set com.fotospixel.transfer POST_PROMOTED_NOTIFICATIONS allow 2>/dev/null || true
+  "$ADB_BIN" shell pm grant com.fotospixel.transfer android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true
+  "$ADB_BIN" shell pm grant com.fotospixel.transfer android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null || true
+  "$ADB_BIN" shell pm grant com.fotospixel.transfer android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+  "$ADB_BIN" shell dumpsys deviceidle whitelist +com.fotospixel.transfer 2>/dev/null || true
+  "$ADB_BIN" shell am start -n com.fotospixel.transfer/.MainActivity
 else
   echo "No ADB device connected; APK built and ready at $BUILD_DIR/fotospixel.apk"
 fi
