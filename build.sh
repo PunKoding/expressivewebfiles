@@ -82,7 +82,11 @@ if [ -z "${JAVA_HOME:-}" ]; then
 fi
 
 if [ -z "${ANDROID_SDK:-}" ]; then
-  if [ -d "$HOME/Library/Android/sdk" ]; then
+  if [ -n "${ANDROID_HOME:-}" ] && [ -d "${ANDROID_HOME}" ]; then
+    ANDROID_SDK="$ANDROID_HOME"
+  elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "${ANDROID_SDK_ROOT}" ]; then
+    ANDROID_SDK="$ANDROID_SDK_ROOT"
+  elif [ -d "$HOME/Library/Android/sdk" ]; then
     ANDROID_SDK="$HOME/Library/Android/sdk"
   elif [ -d "$HOME/Android/Sdk" ]; then
     ANDROID_SDK="$HOME/Android/Sdk"

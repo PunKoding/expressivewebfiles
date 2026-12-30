@@ -47,9 +47,8 @@ jobs:
           fi
 
       - name: Build Android APK
-        env:
-          ANDROID_SDK: ${{ env.ANDROID_HOME }}
         run: |
+          export ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           chmod +x build.sh version.sh
           ./build.sh --no-history --no-install
 
